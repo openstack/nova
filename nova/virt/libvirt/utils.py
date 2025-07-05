@@ -33,6 +33,7 @@ from oslo_concurrency import processutils
 from oslo_log import log as logging
 from oslo_utils import fileutils
 from oslo_utils.imageutils import format_inspector
+from oslo_utils import netutils
 
 import nova.conf
 from nova import context as nova_context
@@ -45,7 +46,6 @@ import nova.privsep.idmapshift
 import nova.privsep.libvirt
 import nova.privsep.path
 from nova.scheduler import utils as scheduler_utils
-from nova import utils
 from nova.virt import images
 from nova.virt.libvirt import config as vconfig
 from nova.virt.libvirt import guest as libvirt_guest
@@ -346,9 +346,9 @@ def copy_image(
         processutils.execute('cp', '-r', src, dest)
     else:
         if receive:
-            src = "%s:%s" % (utils.safe_ip_format(host), src)
+            src = "%s:%s" % (netutils.escape_ipv6(host), src)
         else:
-            dest = "%s:%s" % (utils.safe_ip_format(host), dest)
+            dest = "%s:%s" % (netutils.escape_ipv6(host), dest)
 
         remote_filesystem_driver = remotefs.RemoteFilesystem()
         remote_filesystem_driver.copy_file(src, dest,

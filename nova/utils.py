@@ -40,6 +40,7 @@ from oslo_concurrency import lockutils
 from oslo_concurrency import processutils
 from oslo_log import log as logging
 from oslo_utils import encodeutils
+from oslo_utils import netutils
 from oslo_utils import strutils
 from oslo_utils import timeutils
 
@@ -289,21 +290,6 @@ def get_shortened_ipv6_cidr(address):
     return str(net.cidr)
 
 
-def safe_ip_format(ip):
-    """Transform ip string to "safe" format.
-
-    Will return ipv4 addresses unchanged, but will nest ipv6 addresses
-    inside square brackets.
-    """
-    try:
-        if netaddr.IPAddress(ip).version == 6:
-            return '[%s]' % ip
-    except (TypeError, netaddr.AddrFormatError):  # hostname
-        pass
-    # it's IPv4 or hostname
-    return ip
-
-
 def format_remote_path(host, path):
     """Returns remote path in format acceptable for scp/rsync.
 
@@ -315,7 +301,7 @@ def format_remote_path(host, path):
     if host is None:
         return path
 
-    return "%s:%s" % (safe_ip_format(host), path)
+    return "%s:%s" % (netutils.escape_ipv6(host), path)
 
 
 def sanitize_hostname(hostname, default_name=None):

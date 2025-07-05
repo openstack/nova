@@ -172,13 +172,6 @@ class GenericUtilsTestCase(test.NoDBTestCase):
                           utils.get_shortened_ipv6_cidr,
                           "failure")
 
-    def test_safe_ip_format(self):
-        self.assertEqual("[::1]", utils.safe_ip_format("::1"))
-        self.assertEqual("127.0.0.1", utils.safe_ip_format("127.0.0.1"))
-        self.assertEqual("[::ffff:127.0.0.1]", utils.safe_ip_format(
-                         "::ffff:127.0.0.1"))
-        self.assertEqual("localhost", utils.safe_ip_format("localhost"))
-
     def test_format_remote_path(self):
         self.assertEqual("[::1]:/foo/bar",
                          utils.format_remote_path("::1", "/foo/bar"))
