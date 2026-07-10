@@ -82,7 +82,7 @@ class Claim(NopClaim):
         """Compute operation requiring claimed resources has failed or
         been aborted.
         """
-        LOG.debug("Aborting claim: %s", self, instance=self.instance)
+        LOG.debug("Aborting claim: %s", self, instance=self.instance_ref)
         self.tracker.abort_instance_claim(self.context, self.instance_ref,
                                           self.nodename)
 
@@ -197,12 +197,12 @@ class MoveClaim(Claim):
         """Compute operation requiring claimed resources has failed or
         been aborted.
         """
-        LOG.debug("Aborting claim: %s", self, instance=self.instance)
+        LOG.debug("Aborting claim: %s", self, instance=self.instance_ref)
         self.tracker.drop_move_claim(
             self.context,
-            self.instance, self.nodename,
+            self.instance_ref, self.nodename,
             flavor=self.flavor)
-        self.instance.drop_migration_context()
+        self.instance_ref.drop_migration_context()
 
     def _test_live_migration_page_size(self):
         """Tests that the current page size and the requested page size are the

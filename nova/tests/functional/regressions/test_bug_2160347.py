@@ -36,8 +36,9 @@ class TestPCIMoveClaimAbort(base._PCIServersTestBase):
     * For resize it is not loaded, so the copy lazy-loads the saved context
       during the abort and the devices are freed.
 
-    In both cases the migration context is left on the instance, because
-    drop_migration_context() is also called on the copy.
+    In both cases the migration context was also left on the instance,
+    because drop_migration_context() was called on the copy. The move claim is
+    now aborted against the instance passed to the claim.
     """
 
     microversion = 'latest'
@@ -96,21 +97,18 @@ class TestPCIMoveClaimAbort(base._PCIServersTestBase):
                 server, expected_state='ERROR',
                 expected_migration_status='failed')
 
-        # FIXME(jomlowe): This is bug 2160347. The PF claimed on the
-        # destination is not freed when the move claim is aborted. It stays
-        # allocated to the instance, which now has allocated pci_devices rows
-        # on both hosts, and the migration context is left on the instance.
-        self.assertPCIDeviceCounts('test_compute1', total=1, free=0)
-        pci_device_ids = self._instance_pci_device_ids(server)
-        self.assertEqual(2, len(pci_device_ids))
-        self.assertIn(orig_pci_device_ids[0], pci_device_ids)
-        self.assertIsNotNone(
+        # The PF claimed on the destination is freed when the move claim is
+        # aborted. The instance keeps only the device it has on the source
+        # host and the migration context is dropped.
+        self.assertPCIDeviceCounts('test_compute1', total=1, free=1)
+        self.assertEqual(
+            orig_pci_device_ids, self._instance_pci_device_ids(server))
+        self.assertIsNone(
             objects.MigrationContext.get_by_instance_uuid(
                 self.ctxt, server['id']))
 
-        # The update_available_resource periodic on the destination frees the
-        # leaked PF, as the instance is not on that host and the migration
-        # has failed.
+        # The update_available_resource periodic on the destination has
+        # nothing left to free.
         self.computes['test_compute1'].manager.update_available_resource(
             self.ctxt)
         self.assertPCIDeviceCounts('test_compute1', total=1, free=1)
@@ -152,9 +150,8 @@ class TestPCIMoveClaimAbort(base._PCIServersTestBase):
         self.assertPCIDeviceCounts('test_compute0', total=2, free=1)
         self.assertEqual(
             orig_pci_device_ids, self._instance_pci_device_ids(server))
-        # FIXME(jomlowe): This is bug 2160347. The migration context is left on
-        # the instance after the move claim is aborted.
-        self.assertIsNotNone(
+        # The migration context is dropped.
+        self.assertIsNone(
             objects.MigrationContext.get_by_instance_uuid(
                 self.ctxt, server['id']))
 

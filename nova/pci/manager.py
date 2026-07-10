@@ -378,7 +378,7 @@ class PciDevTracker(object):
                     instance['uuid'], pci_dev, self.allocations)
                 self._remove_device_from_pci_mapping(
                     instance['uuid'], pci_dev, self.claims)
-                self._free_device(pci_dev)
+                self._free_device(pci_dev, instance)
                 break
 
     def _remove_device_from_pci_mapping(

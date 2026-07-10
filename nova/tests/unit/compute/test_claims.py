@@ -44,15 +44,25 @@ class FakeResourceHandler(object):
 class DummyTracker(object):
     icalled = False
     rcalled = False
+    icalled_instance = None
+    rcalled_instance = None
 
     def __init__(self):
         self.new_pci_tracker()
 
     def abort_instance_claim(self, *args, **kwargs):
         self.icalled = True
+        # capture the instance the claim aborted against; positional args
+        # are (context, instance, nodename)
+        if len(args) > 1:
+            self.icalled_instance = args[1]
 
     def drop_move_claim(self, *args, **kwargs):
         self.rcalled = True
+        # capture the instance the move claim aborted against; positional
+        # args are (context, instance, nodename, ...)
+        if len(args) > 1:
+            self.rcalled_instance = args[1]
 
     def new_pci_tracker(self):
         ctxt = context.RequestContext('testuser', 'testproject')
@@ -359,6 +369,19 @@ class MoveClaimTestCase(ClaimTestCase):
         claim = self._abort()
         self.assertTrue(claim.tracker.rcalled)
         mock_drop.assert_called_once_with()
+
+    @mock.patch('nova.objects.Instance.drop_migration_context')
+    def test_abort_operates_on_the_live_instance(self, mock_drop):
+        # The move claim must be aborted against the live instance object
+        # held by the compute manager (instance_ref), not the stale clone
+        # captured when the claim was created. The clone does not carry the
+        # migration_context recording the PCI devices claimed for the move,
+        # so aborting against it leaves those devices attached to the
+        # instance (visible in the pci_devices table and the generated
+        # libvirt XML).
+        claim = self._abort()
+        self.assertIs(claim.instance_ref, claim.tracker.rcalled_instance)
+        self.assertIsNot(claim.instance, claim.tracker.rcalled_instance)
 
     def test_image_meta(self):
         claim = self._claim()
