@@ -16,6 +16,10 @@
 from keystoneauth1 import loading as ks_loading
 from oslo_config import cfg
 
+from nova.conf import utils as confutils
+
+DEFAULT_SERVICE_TYPE = 'block-storage'
+
 cinder_group = cfg.OptGroup(
     'cinder',
     title='Cinder Options',
@@ -116,9 +120,8 @@ of Nova.
 def register_opts(conf):
     conf.register_group(cinder_group)
     conf.register_opts(cinder_opts, group=cinder_group)
-    ks_loading.register_session_conf_options(conf,
-                                             cinder_group.name)
-    ks_loading.register_auth_conf_options(conf, cinder_group.name)
+
+    confutils.register_ksa_opts(conf, 'cinder', DEFAULT_SERVICE_TYPE)
 
 
 def list_opts():
@@ -126,6 +129,7 @@ def list_opts():
         cinder_group.name: (
             cinder_opts +
             ks_loading.get_session_conf_options() +
+            confutils.get_ksa_adapter_opts(DEFAULT_SERVICE_TYPE) +
             ks_loading.get_auth_common_conf_options() +
             ks_loading.get_auth_plugin_conf_options('password') +
             ks_loading.get_auth_plugin_conf_options('v2password') +
