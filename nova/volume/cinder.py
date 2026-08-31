@@ -81,7 +81,7 @@ def _get_cinderclient_parameters(context):
 
     service_parameters = {'service_type': service_type,
                           'interface': interface,
-                          'region_name': CONF.cinder.os_region_name}
+                          'region_name': CONF.cinder.region_name}
     # Only include the service_name if it's provided.
     if service_name:
         service_parameters['service_name'] = service_name
@@ -119,7 +119,7 @@ def cinderclient(context, microversion=None, skip_version_check=False):
         microversion or '3.0',
         session=session,
         auth=auth,
-        connect_retries=CONF.cinder.http_retries,
+        connect_retries=CONF.cinder.connect_retries,
         global_request_id=context.global_id,
         **service_parameters)
 

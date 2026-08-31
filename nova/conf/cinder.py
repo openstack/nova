@@ -64,28 +64,6 @@ Related options:
 
 * catalog_info - If endpoint_template is not set, catalog_info will be used.
 """),
-    cfg.StrOpt('os_region_name',
-               help="""
-Region name of this node. This is used when picking the URL in the service
-catalog.
-
-Possible values:
-
-* Any string representing region name
-"""),
-    cfg.IntOpt('http_retries',
-               default=3,
-               min=0,
-               help="""
-Number of times cinderclient should retry on any failed http call.
-0 means connection is attempted only once. Setting it to any positive integer
-means that on failure connection is retried that many times e.g. setting it
-to 3 means total attempts to connect will be 4.
-
-Possible values:
-
-* Any integer value. 0 means connection is attempted only once
-"""),
     cfg.BoolOpt('cross_az_attach',
                 default=True,
                 help="""
@@ -116,12 +94,23 @@ of Nova.
 """),
 ]
 
+deprecated_ksa_opts = {
+    'connect_retries': [
+        cfg.DeprecatedOpt('http_retries', group=cinder_group.name)
+    ],
+    'region_name': [
+        cfg.DeprecatedOpt('os_region_name', group=cinder_group.name)
+    ],
+}
+
 
 def register_opts(conf):
     conf.register_group(cinder_group)
     conf.register_opts(cinder_opts, group=cinder_group)
 
-    confutils.register_ksa_opts(conf, 'cinder', DEFAULT_SERVICE_TYPE)
+    confutils.register_ksa_opts(
+        conf, cinder_group, DEFAULT_SERVICE_TYPE,
+        deprecated_opts=deprecated_ksa_opts)
 
 
 def list_opts():
@@ -129,7 +118,8 @@ def list_opts():
         cinder_group.name: (
             cinder_opts +
             ks_loading.get_session_conf_options() +
-            confutils.get_ksa_adapter_opts(DEFAULT_SERVICE_TYPE) +
+            confutils.get_ksa_adapter_opts(
+                DEFAULT_SERVICE_TYPE, deprecated_opts=deprecated_ksa_opts) +
             ks_loading.get_auth_common_conf_options() +
             ks_loading.get_auth_plugin_conf_options('password') +
             ks_loading.get_auth_plugin_conf_options('v2password') +

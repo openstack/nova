@@ -93,9 +93,9 @@ class BaseCinderTestCase(object):
     def test_context_with_catalog(self):
         self.assertEqual(self.URL, self.create_client().client.get_endpoint())
 
-    def test_cinder_http_retries(self):
+    def test_cinder_connect_retries(self):
         retries = 42
-        self.flags(http_retries=retries, group='cinder')
+        self.flags(connect_retries=retries, group='cinder')
         self.assertEqual(retries, self.create_client().client.connect_retries)
 
     def test_cinder_api_insecure(self):

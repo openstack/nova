@@ -1,0 +1,7 @@
+---
+deprecations:
+  - |
+    The ``[cinder] os_region_name`` and ``[cinder] http_retries`` options have
+    been deprecated in favour of ``[cinder] region_name`` and ``[cinder]
+    connect_retries``, respectively. Temporary aliases are provided for
+    backwards compatibility.
