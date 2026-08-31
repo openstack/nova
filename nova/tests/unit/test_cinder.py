@@ -115,48 +115,6 @@ class BaseCinderTestCase(object):
         self.assertEqual(cacert, self.create_client().client.session.verify)
 
 
-# NOTE(mriedem): This does not extend BaseCinderTestCase because Cinder v1 is
-# no longer supported, this is just to test that trying to use v1 fails.
-class CinderV1TestCase(test.NoDBTestCase):
-
-    @mock.patch('nova.volume.cinder.cinder_client.get_volume_api_from_url',
-                return_value='1')
-    def test_cinderclient_unsupported_v1(self, get_api_version):
-        """Tests that we fail if trying to use Cinder v1."""
-        self.flags(catalog_info='volume:cinder:publicURL', group='cinder')
-        # setup mocks
-        get_endpoint = mock.Mock(
-            return_value='http://localhost:8776/v1/%(project_id)s')
-        fake_session = mock.Mock(get_endpoint=get_endpoint)
-        ctxt = context.get_context()
-        with mock.patch.object(service_auth, 'get_service_auth_session',
-                               return_value=fake_session):
-            self.assertRaises(exception.UnsupportedCinderAPIVersion,
-                              cinder.cinderclient, ctxt)
-        get_api_version.assert_called_once_with(get_endpoint.return_value)
-
-
-# NOTE(mriedem): This does not extend BaseCinderTestCase because Cinder v2 is
-# no longer supported, this is just to test that trying to use v2 fails.
-class CinderV2TestCase(test.NoDBTestCase):
-
-    @mock.patch('nova.volume.cinder.cinder_client.get_volume_api_from_url',
-                return_value='2')
-    def test_cinderclient_unsupported_v2(self, get_api_version):
-        """Tests that we fail if trying to use Cinder v2."""
-        self.flags(catalog_info='volumev2:cinderv2:publicURL', group='cinder')
-        # setup mocks
-        get_endpoint = mock.Mock(
-            return_value='http://localhost:8776/v2/%(project_id)s')
-        fake_session = mock.Mock(get_endpoint=get_endpoint)
-        ctxt = context.get_context()
-        with mock.patch.object(service_auth, 'get_service_auth_session',
-                               return_value=fake_session):
-            self.assertRaises(exception.UnsupportedCinderAPIVersion,
-                              cinder.cinderclient, ctxt)
-        get_api_version.assert_called_once_with(get_endpoint.return_value)
-
-
 class CinderV3TestCase(BaseCinderTestCase, test.NoDBTestCase):
     """Test case for cinder volume v3 api."""
 

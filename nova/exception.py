@@ -147,10 +147,6 @@ class ManilaConnectionFailed(NovaException):
     msg_fmt = _("Connection to manila service failed: %(reason)s")
 
 
-class UnsupportedCinderAPIVersion(NovaException):
-    msg_fmt = _('Nova does not support Cinder API version %(version)s')
-
-
 class CinderAPIVersionNotAvailable(NovaException):
     """Used to indicate that a requested Cinder API version, generally a
     microversion, is not available.

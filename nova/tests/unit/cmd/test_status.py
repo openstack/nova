@@ -364,7 +364,7 @@ class TestUpgradeCheckCinderAPI(test.NoDBTestCase):
         self.assertEqual(upgradecheck.Code.SUCCESS,
                          self.cmd._check_cinder().code)
 
-    @mock.patch('nova.volume.cinder.is_microversion_supported',
+    @mock.patch('nova.volume.cinder.cinderclient',
                 side_effect=exception.CinderAPIVersionNotAvailable(
                     version='3.44'))
     def test_microversion_not_available(self, mock_version_check):
@@ -375,7 +375,7 @@ class TestUpgradeCheckCinderAPI(test.NoDBTestCase):
         self.assertIn('Cinder API 3.44 or greater is required.',
                       result.details)
 
-    @mock.patch('nova.volume.cinder.is_microversion_supported',
+    @mock.patch('nova.volume.cinder.cinderclient',
                 side_effect=test.TestingException('oops'))
     def test_unknown_error(self, mock_version_check):
         self.flags(auth_type='password', group='cinder')
@@ -384,7 +384,7 @@ class TestUpgradeCheckCinderAPI(test.NoDBTestCase):
         self.assertEqual(upgradecheck.Code.WARNING, result.code)
         self.assertIn('oops', result.details)
 
-    @mock.patch('nova.volume.cinder.is_microversion_supported')
+    @mock.patch('nova.volume.cinder.cinderclient')
     def test_microversion_available(self, mock_version_check):
         self.flags(auth_type='password', group='cinder')
         result = self.cmd._check_cinder()

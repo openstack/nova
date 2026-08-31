@@ -235,7 +235,7 @@ class UpgradeCommands(upgradecheck.UpgradeCommands):
         try:
             # TODO(mriedem): Eventually use get_ksa_adapter here when it
             # supports cinder.
-            cinder.is_microversion_supported(
+            cinder.cinderclient(
                 nova_context.get_admin_context(), MIN_CINDER_MICROVERSION)
         except exception.CinderAPIVersionNotAvailable:
             return upgradecheck.Result(
