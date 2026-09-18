@@ -196,6 +196,12 @@ class NovaMigrationsWalk(
         # removal without creating it first, which is dumb
         pass
 
+    def _check_cf560dab76bf(self, connection):
+        inspector = sqlalchemy.inspect(connection)
+        columns = {c['name'] for c in
+                   inspector.get_columns('instance_mappings')}
+        self.assertIn('old_cell_id', columns)
+
     def test_single_base_revision(self):
         """Ensure we only have a single base revision.
 

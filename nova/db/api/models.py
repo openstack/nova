@@ -153,6 +153,7 @@ class CellMapping(BASE):
     )
     instance_mapping = orm.relationship(
         'InstanceMapping',
+        foreign_keys='[InstanceMapping.cell_id]',
         back_populates='cell_mapping',
     )
 
@@ -181,10 +182,17 @@ class InstanceMapping(BASE):
     # transition period first.
     user_id = sa.Column(sa.String(255), nullable=True)
     queued_for_delete = sa.Column(sa.Boolean)
+    old_cell_id = sa.Column(
+        sa.Integer, sa.ForeignKey('cell_mappings.id'), nullable=True)
 
     cell_mapping = orm.relationship(
         'CellMapping',
+        foreign_keys=[cell_id],
         back_populates='instance_mapping',
+    )
+    old_cell_mapping = orm.relationship(
+        'CellMapping',
+        foreign_keys=[old_cell_id],
     )
 
 
