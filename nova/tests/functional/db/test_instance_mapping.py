@@ -12,11 +12,13 @@
 
 from unittest import mock
 
+import ddt
 from oslo_utils.fixture import uuidsentinel
 from oslo_utils import uuidutils
 
 from nova.compute import vm_states
 from nova import context
+from nova.db.api import api as api_db_api
 from nova import exception
 from nova.objects import cell_mapping
 from nova.objects import instance
@@ -57,6 +59,7 @@ def create_mapping(**kwargs):
     return instance_mapping.InstanceMapping._create_in_db(ctxt, args)
 
 
+@ddt.ddt
 class InstanceMappingTestCase(test.NoDBTestCase):
     USES_DB_SELF = True
 
@@ -101,6 +104,82 @@ class InstanceMappingTestCase(test.NoDBTestCase):
         self.assertRaises(exception.InstanceMappingNotFound,
                 self.mapping_obj._get_by_instance_uuid_from_db, self.context,
                 mapping['instance_uuid'])
+
+    @ddt.data(True, False)
+    def test_save_expected_cells_without_changes(self, matches):
+        create_cell_mapping()
+        db_mapping = create_mapping()
+        mapping = self.mapping_obj.get_by_instance_uuid(
+            self.context, db_mapping.instance_uuid)
+        expected = mapping.cell_mapping if matches else None
+
+        if matches:
+            mapping.save(expected_cell=expected, expected_old_cell=None)
+            self.assertEqual(set(), mapping.obj_what_changed())
+        else:
+            self.assertRaises(exception.InstanceMappingUpdateConflict,
+                              mapping.save, expected_cell=expected,
+                              expected_old_cell=None)
+
+    @ddt.data(False, True)
+    def test_save_expected_cells_not_found(self, with_changes):
+        mapping = instance_mapping.InstanceMapping(
+            self.context, instance_uuid=uuidsentinel.missing)
+        mapping.obj_reset_changes()
+        if with_changes:
+            mapping.project_id = 'new-project'
+
+        self.assertRaises(exception.InstanceMappingNotFound, mapping.save,
+                          expected_cell=None, expected_old_cell=None)
+
+    def test_save_expected_cells_stale_writer(self):
+        db_cell = create_cell_mapping()
+        cell = cell_mapping.CellMapping.get_by_uuid(
+            self.context, db_cell.uuid)
+        db_mapping = create_mapping(cell_id=None)
+
+        # Get two copies of the same mapping to simulate two parallel requests
+        first = self.mapping_obj.get_by_instance_uuid(
+            self.context, db_mapping.instance_uuid)
+        second = self.mapping_obj.get_by_instance_uuid(
+            self.context, db_mapping.instance_uuid)
+
+        # Second wins the race and actually goes first, updating the cell,
+        # expecting None existing
+        second.cell_mapping = cell
+        second.save(expected_cell=None, expected_old_cell=None)
+
+        # First loses the race and actually goes second, expects the cell
+        # mapping hasn't changed
+        first.project_id = 'stale-writer'
+        self.assertRaises(exception.InstanceMappingUpdateConflict, first.save,
+                          expected_cell=None, expected_old_cell=None)
+
+        # Make sure the race winner (second requester) succeeded and we did
+        # not partially apply the race loser's content
+        result = self.mapping_obj.get_by_instance_uuid(
+            self.context, db_mapping.instance_uuid)
+        self.assertEqual(cell.id, result.cell_mapping.id)
+        self.assertEqual('fake-project', result.project_id)
+
+    def test_save_expected_cells_refreshes(self):
+        for ident in (1, 2, 3):
+            create_cell_mapping(id=ident)
+        db_mapping = create_mapping(cell_id=3, old_cell_id=1)
+        with api_db_api.context_manager.writer.using(self.context):
+            cached = self.mapping_obj._get_by_instance_uuid_from_db(
+                self.context, db_mapping.instance_uuid)
+            self.assertEqual(3, cached.cell_mapping.id)
+            self.assertEqual(1, cached.old_cell_mapping.id)
+
+            result = self.mapping_obj._save_in_db(
+                self.context, db_mapping.instance_uuid,
+                {'cell_id': 2, 'old_cell_id': None},
+                expected={'cell_id': 3, 'old_cell_id': 1})
+
+            # Make sure we see the new values after load
+            self.assertEqual(2, result.cell_mapping.id)
+            self.assertIsNone(result.old_cell_mapping)
 
     def test_cell_id_nullable(self):
         # Just ensure this doesn't raise

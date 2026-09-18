@@ -1119,7 +1119,7 @@ object_data = {
     'InstanceGroupList': '1.8-90f8f1a445552bb3bbc9fa1ae7da27d4',
     'InstanceInfoCache': '1.5-cd8b96fefe0fc8d4d337243ba0bf0e1e',
     'InstanceList': '2.6-238f125650c25d6d12722340d726f723',
-    'InstanceMapping': '1.2-3bd375e65c8eb9c45498d2f87b882e03',
+    'InstanceMapping': '1.3-0702393abafee5900ac6a83f394cde2b',
     'InstanceMappingList': '1.3-d34b6ebb076d542ae0f8b440534118da',
     'InstanceNUMACell': '1.6-25d9120d83a18356f4146f2a6fe2cc8d',
     'InstanceNUMATopology': '1.3-ec0030cb0402a49c96da7051c037082a',

@@ -884,6 +884,13 @@ class InstanceMappingNotFound(NotFound):
     msg_fmt = _("Instance %(uuid)s has no mapping to a cell.")
 
 
+class InstanceMappingUpdateConflict(NovaException):
+    msg_fmt = _("Conflict updating instance mapping %(uuid)s: "
+                "the cell mapping %(cell)s or old cell mapping %(old_cell)s"
+                "has changed from the expected %(expected_cell)s or "
+                "%(expected_old_cell)s values.")
+
+
 class InvalidCidr(Invalid):
     msg_fmt = _("%(cidr)s is not a valid IP network.")
 
