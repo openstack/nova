@@ -2988,7 +2988,15 @@ class API:
             return inst
         elif isinstance(result[cell_uuid], exception.InstanceNotFound):
             raise exception.InstanceNotFound(instance_id=uuid)
-        elif cell_down_support:
+        return self._get_instance_from_failed_cell(
+            context, im, im.cell_mapping, result[cell_uuid], cell_down_support)
+
+    def _get_instance_from_failed_cell(self, context, im, cell_mapping,
+                                       cell_result, cell_down_support):
+        """Apply normal cell-down handling without repeating the lookup."""
+        uuid = im.instance_uuid
+        cell_uuid = cell_mapping.uuid
+        if cell_down_support:
             if im.queued_for_delete:
                 # should be treated like deleted instance.
                 raise exception.InstanceNotFound(instance_id=uuid)
@@ -3020,18 +3028,135 @@ class API:
                 # spec has been archived is being queried.
                 raise exception.InstanceNotFound(instance_id=uuid)
         else:
-            if isinstance(result[cell_uuid], exception.NovaException):
-                LOG.exception(result[cell_uuid])
+            if isinstance(cell_result, exception.NovaException):
+                LOG.exception(cell_result)
             raise exception.NovaException(
                 _("Cell %s is not responding or returned an exception, "
                   "hence instance info is not available.") % cell_uuid)
+
+    def _get_instance_cross_cell_lookup(self, context, im, expected_attrs,
+                                        cell_down_support):
+        """Look up an instance that may be mid-migration between cells.
+
+        Query both cells in parallel, but only finalize routing when both
+        agree on completion or rollback. Prefer the source while the outcome
+        is uncertain. If the source is physically absent, return even a hidden
+        destination without finalizing routing until it is ready.
+        """
+        uuid = im.instance_uuid
+        old_cm = im.old_cell_mapping
+        new_cm = im.cell_mapping
+        target_cell = new_cm
+
+        def get_instance(cctxt, *args, **kwargs):
+            # Each cell has its own context. Include soft-deleted rows so
+            # only physical absence signals migration cleanup, and restore
+            # the caller's visibility policy on the returned object's context.
+            with utils.temporary_mutation(cctxt, read_deleted='yes'):
+                return objects.Instance.get_by_uuid(cctxt, *args, **kwargs)
+
+        results = nova_context.scatter_gather_cells(
+            context, [old_cm, new_cm], nova_context.CELL_TIMEOUT,
+            get_instance, uuid,
+            expected_attrs=expected_attrs)
+
+        # Collect the results and make some determinations about what we find
+        old_result = results[old_cm.uuid]
+        new_result = results[new_cm.uuid]
+        old_missing = isinstance(old_result, exception.InstanceNotFound)
+        new_missing = isinstance(new_result, exception.InstanceNotFound)
+
+        if old_missing and new_missing:
+            # Since we used read_deleted=yes, this means a hard delete of both
+            # instances has happened (likely a delete followed by a db purge).
+            # Just return NotFound here but don't clean up the mapping in case
+            # it is an error because it should have already been done for us.
+            LOG.warning(
+                'Instance %(instance)s still has an instance mapping '
+                'that indicates a migration is in progress, but it is '
+                'gone from both old cell %(old)s and new cell %(new)s.',
+                {'instance': uuid, 'old': old_cm.uuid, 'new': new_cm.uuid})
+            raise exception.InstanceNotFound(instance_id=uuid)
+
+        old_cell_down = (nova_context.is_cell_failure_sentinel(old_result)
+                         and not old_missing)
+        new_cell_down = (nova_context.is_cell_failure_sentinel(new_result)
+                         and not new_missing)
+        both_cells_up = (not old_cell_down and not new_cell_down)
+
+        # This is our definitive success case
+        migration_complete = (both_cells_up and
+                              old_missing and
+                              not new_missing and
+                              not new_result.deleted and
+                              not new_result.hidden)
+
+        # This is our definitive failure case
+        migration_reverted = (both_cells_up and
+                              new_missing and
+                              not old_missing and
+                              not old_result.deleted and
+                              old_result.task_state != task_states.MIGRATING)
+
+        # Here is our main what-do-we-do logic
+        if migration_complete:
+            # Definitely complete, so clear our dual-cell routing
+            instance = new_result
+            im.set_cells_atomically(new_cm, None)
+        elif migration_reverted:
+            # Definitely reverted, so revert our dual-cell routing
+            instance = old_result
+            im.set_cells_atomically(old_cm, None)
+            target_cell = old_cm
+        elif both_cells_up and old_missing:
+            # NOTE: The target is still finishing the migration (or at least
+            # the source has committed to it being on the destintion now).
+            # Don't actually complete the mapping change here until the
+            # destination agrees. A subsequent read will finish the lazy
+            # mapping once the target is actually done.
+            instance = new_result
+        else:
+            # Either the migration is in progress or we can't make a
+            # definitive decision either way. If the old cell is up and
+            # returned an instance, we will stick with its copy until things
+            # progress. If it's not then we treat it like a down cell. Any
+            # other cases that fall through to here will end up with down-cell
+            # behavior which at least gives us a baseline to return.
+            if not old_cell_down and not old_missing:
+                instance = old_result
+                target_cell = old_cm
+            else:
+                return self._get_instance_from_failed_cell(
+                    context, im, old_cm, old_result, cell_down_support)
+
+        # We found an instance to return. We target the cell according to the
+        # mapping set above
+        nova_context.set_target_cell(context, target_cell)
+        self._save_user_id_in_instance_mapping(im, instance)
+
+        # Apply the caller's visibility policy to the selected copy.
+        if ((context.read_deleted == 'no' and instance.deleted) or
+                (context.read_deleted == 'only' and not instance.deleted)):
+            raise exception.InstanceNotFound(instance_id=uuid)
+        return instance
 
     def _get_instance(self, context, instance_uuid, expected_attrs,
                       cell_down_support=False):
         inst_map = self._get_instance_map_or_none(context, instance_uuid)
         if inst_map and (inst_map.cell_mapping is not None):
-            instance = self._get_instance_from_cell(context, inst_map,
-                expected_attrs, cell_down_support)
+            if (inst_map.old_cell_mapping is not None and
+                    inst_map.old_cell_mapping.id != inst_map.cell_mapping.id):
+                instance = self._get_instance_cross_cell_lookup(
+                    context, inst_map, expected_attrs, cell_down_support)
+            else:
+                instance = self._get_instance_from_cell(context, inst_map,
+                    expected_attrs, cell_down_support)
+                if (inst_map.old_cell_mapping is not None and
+                        instance.task_state != task_states.MIGRATING):
+                    # Same-cell v2 uses old_cell_mapping only as a dual-event
+                    # routing sentinel. Once the migration is terminal, the
+                    # normal cell lookup lazily clears it.
+                    inst_map.set_cells_atomically(inst_map.cell_mapping, None)
         elif inst_map and (inst_map.cell_mapping is None):
             # This means the instance has not been scheduled and put in
             # a cell yet. For now it also may mean that the deployer

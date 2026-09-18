@@ -445,6 +445,31 @@ class ServersControllerTest(_ServersControllerTest):
         res_dict = self.controller.show(self.request, FAKE_UUID)
         self.assertEqual(res_dict['server']['id'], FAKE_UUID)
 
+    def test_get_server_mapping_update_conflict(self):
+        self.mock_get.side_effect = exception.InstanceMappingUpdateConflict(
+            uuid=FAKE_UUID, cell=2, old_cell=1,
+            expected_cell=2, expected_old_cell=1)
+        for method, path in (
+            ('GET', '/servers/%s' % FAKE_UUID),
+            ('DELETE', '/servers/%s' % FAKE_UUID),
+            ('GET', '/servers/%s/ips' % FAKE_UUID),
+        ):
+            with self.subTest(method=method, path=path):
+                self.mock_get.reset_mock()
+                req = self.req(path)
+                req.method = method
+                req.accept = 'application/json'
+
+                response = req.get_response(compute.APIRouterV21())
+
+                self.assertEqual(503, response.status_int)
+                message = jsonutils.loads(
+                    response.body)['serviceUnavailable']['message']
+                self.assertEqual(
+                    "Instance cell mapping changed during lookup. "
+                    "Please try again.", message)
+                self.assertEqual(1, self.mock_get.call_count)
+
     def test_get_server_joins(self):
         def fake_get(*args, **kwargs):
             expected_attrs = kwargs['expected_attrs']

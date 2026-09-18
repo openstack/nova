@@ -469,6 +469,12 @@ def get_instance(compute_api, context, instance_id, expected_attrs=None,
                                cell_down_support=cell_down_support)
     except exception.InstanceNotFound as e:
         raise exc.HTTPNotFound(explanation=e.format_message())
+    except exception.InstanceMappingUpdateConflict:
+        # A concurrent lookup or migration changed the mapping while this
+        # lookup was finalizing it. The client can retry the request.
+        raise exc.HTTPServiceUnavailable(
+            explanation=_("Instance cell mapping changed during lookup. "
+                          "Please try again."))
 
 
 def normalize_name(name):

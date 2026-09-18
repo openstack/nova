@@ -7111,7 +7111,8 @@ class _ComputeAPIUnitTestMixIn(object):
         build_req_obj = fake_build_request.fake_req_obj(self.context)
         instance = build_req_obj.instance
         inst_map = objects.InstanceMapping(cell_mapping=objects.CellMapping(
-            uuid=uuids.cell), instance_uuid=instance.uuid)
+            uuid=uuids.cell), instance_uuid=instance.uuid,
+            old_cell_mapping=None)
 
         mock_get_inst_map.side_effect = [
             objects.InstanceMapping(cell_mapping=None), inst_map]
@@ -7203,7 +7204,8 @@ class _ComputeAPIUnitTestMixIn(object):
         instance = self._create_instance_obj()
         build_req_obj = fake_build_request.fake_req_obj(self.context)
         inst_map = objects.InstanceMapping(cell_mapping=objects.CellMapping(
-            uuid=uuids.cell), instance_uuid=instance.uuid)
+            uuid=uuids.cell), instance_uuid=instance.uuid,
+            old_cell_mapping=None)
         mock_get_inst_map.return_value = inst_map
         mock_get_build_req.return_value = build_req_obj
         mock_get_inst.return_value = instance
@@ -7221,6 +7223,472 @@ class _ComputeAPIUnitTestMixIn(object):
                                                   'system_metadata',
                                                   'security_groups',
                                                   'info_cache'])
+
+    @ddt.data(True, False)
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping',
+                new=mock.MagicMock())
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_found_in_old(self, hidden, mock_sg):
+        """Prefer the source until both cells agree on the outcome."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        inst = objects.Instance(
+            uuid=uuids.inst, deleted=False, task_state=task_states.MIGRATING)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+        im.obj_reset_changes(recursive=True)
+        target = objects.Instance(
+            uuid=uuids.inst, deleted=False, hidden=hidden)
+        mock_sg.return_value = {
+            uuids.old_cell: inst,
+            uuids.new_cell: target,
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            result = self.compute_api._get_instance_cross_cell_lookup(
+                self.context, im, [], False)
+        self.assertIs(inst, result)
+        self.assertIs(new_cm, im.cell_mapping)
+        self.assertIs(old_cm, im.old_cell_mapping)
+        self.assertEqual(set(), im.obj_what_changed())
+        self.assertEqual(old_cm.uuid, self.context.cell_uuid)
+        mock_save.assert_not_called()
+        mock_sg.assert_called_once()
+
+    @ddt.data('timeout', 'error')
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping')
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_destination_unavailable(
+            self, failure, mock_sg, mock_save_uid):
+        """A destination failure cannot change source ownership."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst, cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+        source = objects.Instance(
+            uuid=uuids.inst, deleted=False, task_state=None)
+        mock_sg.return_value = {
+            uuids.old_cell: source,
+            uuids.new_cell: (
+                context.did_not_respond_sentinel if failure == 'timeout'
+                else exception.NovaException()),
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            result = self.compute_api._get_instance_cross_cell_lookup(
+                self.context, im, [], True)
+        self.assertIs(source, result)
+        self.assertEqual(old_cm.uuid, self.context.cell_uuid)
+        self.assertIs(new_cm, im.cell_mapping)
+        self.assertIs(old_cm, im.old_cell_mapping)
+        mock_save.assert_not_called()
+        mock_save_uid.assert_called_once_with(im, source)
+        mock_sg.assert_called_once()
+
+    @ddt.data(None, task_states.MIGRATING)
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping',
+                new=mock.MagicMock())
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_rollback_lazy_clear(
+            self, task_state, mock_sg):
+        """Restore routing only once both cells have finished rollback."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        inst = objects.Instance(
+            uuid=uuids.inst, deleted=False, task_state=task_state)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+
+        mock_sg.return_value = {
+            uuids.old_cell: inst,
+            uuids.new_cell: exception.InstanceNotFound(
+                instance_id=uuids.inst),
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            result = self.compute_api._get_instance_cross_cell_lookup(
+                self.context, im, [], False)
+        self.assertIs(inst, result)
+        self.assertEqual(old_cm.uuid, self.context.cell_uuid)
+        if task_state == task_states.MIGRATING:
+            self.assertIs(new_cm, im.cell_mapping)
+            self.assertIs(old_cm, im.old_cell_mapping)
+            mock_save.assert_not_called()
+        else:
+            self.assertIs(old_cm, im.cell_mapping)
+            self.assertIsNone(im.old_cell_mapping)
+            mock_save.assert_called_once_with(
+                expected_cell=new_cm, expected_old_cell=old_cm)
+
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping',
+                new=mock.MagicMock())
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_found_in_new_lazy_clear(self, mock_sg):
+        """Instance moved to new cell; old_cell_mapping lazily cleared."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        inst = objects.Instance(uuid=uuids.inst, deleted=False, hidden=False)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+
+        mock_sg.return_value = {
+            uuids.old_cell: exception.InstanceNotFound(
+                instance_id=uuids.inst),
+            uuids.new_cell: inst,
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            result = self.compute_api._get_instance_cross_cell_lookup(
+                self.context, im, [], False)
+        self.assertEqual(uuids.inst, result.uuid)
+        self.assertIsNone(im.old_cell_mapping)
+        mock_save.assert_called_once_with(
+            expected_cell=new_cm, expected_old_cell=old_cm)
+
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_not_found_either(self, mock_sg):
+        """Instance not found in either cell raises InstanceNotFound."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+
+        mock_sg.return_value = {
+            uuids.old_cell: exception.InstanceNotFound(
+                instance_id=uuids.inst),
+            uuids.new_cell: exception.InstanceNotFound(
+                instance_id=uuids.inst),
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            self.assertRaises(
+                exception.InstanceNotFound,
+                self.compute_api._get_instance_cross_cell_lookup,
+                self.context, im, [], False)
+        self.assertIs(new_cm, im.cell_mapping)
+        self.assertIs(old_cm, im.old_cell_mapping)
+        mock_save.assert_not_called()
+        mock_sg.assert_called_once()
+
+    @ddt.data(True, False)
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_not_found_and_down(
+            self, old_cell_down, mock_sg):
+        """One cell's absence is inconclusive when the other is down."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+        not_found = exception.InstanceNotFound(instance_id=uuids.inst)
+        down = context.did_not_respond_sentinel
+        mock_sg.return_value = {
+            uuids.old_cell: down if old_cell_down else not_found,
+            uuids.new_cell: not_found if old_cell_down else down,
+        }
+
+        exc = self.assertRaises(
+            exception.NovaException,
+            self.compute_api._get_instance_cross_cell_lookup,
+            self.context, im, [], False)
+        self.assertNotIsInstance(exc, exception.InstanceNotFound)
+        self.assertIn('info is not available', str(exc))
+        mock_sg.assert_called_once()
+
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping')
+    @mock.patch.object(objects.RequestSpec, 'get_by_instance_uuid')
+    @mock.patch('nova.context.scatter_gather_cells')
+    def _test_get_instance_cross_cell_down(
+            self, source, destination, mock_sg, mock_rs, mock_save_uid, *,
+            cell_down_support):
+        """Check the normal stub/error path without requiring a target cell."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm,
+            queued_for_delete=False, project_id='fake', created_at=None)
+        mock_rs.return_value = objects.RequestSpec(
+            instance_uuid=uuids.inst, user_id='fake',
+            flavor=objects.Flavor(name='fake'), image=None,
+            availability_zone='source-az')
+
+        mock_sg.return_value = {
+            uuids.old_cell: source,
+            uuids.new_cell: destination,
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            if cell_down_support:
+                result = self.compute_api._get_instance_cross_cell_lookup(
+                    self.context, im, [], True)
+                self.assertIsNot(source, result)
+                self.assertIsNot(destination, result)
+                self.assertEqual(uuids.inst, result.uuid)
+                self.assertEqual('source-az', result.availability_zone)
+                self.assertNotIn('host', result)
+                mock_rs.assert_called_once_with(self.context, uuids.inst)
+                mock_save_uid.assert_called_once_with(im, result)
+            else:
+                exc = self.assertRaises(
+                    exception.NovaException,
+                    self.compute_api._get_instance_cross_cell_lookup,
+                    self.context, im, [], False)
+                self.assertNotIsInstance(exc, exception.InstanceNotFound)
+                self.assertIn('info is not available', str(exc))
+                mock_rs.assert_not_called()
+                mock_save_uid.assert_not_called()
+        self.assertIs(old_cm, im.old_cell_mapping)
+        self.assertIs(new_cm, im.cell_mapping)
+        mock_save.assert_not_called()
+        mock_sg.assert_called_once()
+
+    def test_get_instance_cross_cell_source_down_returns_stub(self):
+        """Do not substitute a ready destination for an unavailable source."""
+        destination = objects.Instance(
+            uuid=uuids.inst, deleted=False, hidden=False)
+        self._test_get_instance_cross_cell_down(
+            context.did_not_respond_sentinel, destination,
+            cell_down_support=True)
+
+    def test_get_instance_cross_cell_source_error_without_down_support(self):
+        """Without cell-down support, source errors remain errors."""
+        destination = objects.Instance(
+            uuid=uuids.inst, deleted=False, hidden=True)
+        self._test_get_instance_cross_cell_down(
+            exception.NovaException(), destination, cell_down_support=False)
+
+    def test_get_instance_cross_cell_source_down_destination_missing(self):
+        """Destination absence cannot prove rollback while the source is down
+        """
+        self._test_get_instance_cross_cell_down(
+            context.did_not_respond_sentinel,
+            exception.InstanceNotFound(instance_id=uuids.inst),
+            cell_down_support=True)
+
+    @ddt.data(True, False)
+    def test_get_instance_cross_cell_source_missing_destination_down(
+            self, cell_down_support):
+        """An absent source and unavailable destination do not prove deletion
+        """
+        self._test_get_instance_cross_cell_down(
+            exception.InstanceNotFound(instance_id=uuids.inst),
+            context.did_not_respond_sentinel,
+            cell_down_support=cell_down_support)
+
+    def test_get_instance_cross_cell_both_cells_down(self):
+        """No responding cell still permits a stub from the API database."""
+        self._test_get_instance_cross_cell_down(
+            context.did_not_respond_sentinel,
+            context.did_not_respond_sentinel, cell_down_support=True)
+
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping')
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_destination_becomes_ready(
+            self, mock_sg, mock_save_uid):
+        """Return a hidden target first and finalize on a later lookup."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst, cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+        target = objects.Instance(
+            uuid=uuids.inst, deleted=False, hidden=True)
+        mock_sg.return_value = {
+            uuids.old_cell: exception.InstanceNotFound(instance_id=uuids.inst),
+            uuids.new_cell: target,
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            result = self.compute_api._get_instance_cross_cell_lookup(
+                self.context, im, [], False)
+            self.assertIs(target, result)
+            self.assertIs(new_cm, im.cell_mapping)
+            self.assertIs(old_cm, im.old_cell_mapping)
+            self.assertEqual(new_cm.uuid, self.context.cell_uuid)
+            mock_save.assert_not_called()
+
+            target.hidden = False
+            result = self.compute_api._get_instance_cross_cell_lookup(
+                self.context, im, [], False)
+            self.assertIs(target, result)
+            self.assertIs(new_cm, im.cell_mapping)
+            self.assertIsNone(im.old_cell_mapping)
+            mock_save.assert_called_once_with(
+                expected_cell=new_cm, expected_old_cell=old_cm)
+        self.assertEqual(2, mock_sg.call_count)
+        self.assertEqual(2, mock_save_uid.call_count)
+
+    @ddt.data('complete', 'revert')
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_mapping_conflict(self, outcome, mock_sg):
+        """A concurrent mapping change must not be overwritten."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst, cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+        inst = objects.Instance(
+            uuid=uuids.inst, deleted=False, hidden=False, task_state=None)
+        missing = exception.InstanceNotFound(instance_id=uuids.inst)
+        mock_sg.return_value = {
+            uuids.old_cell: missing if outcome == 'complete' else inst,
+            uuids.new_cell: inst if outcome == 'complete' else missing,
+        }
+
+        with mock.patch.object(
+                im, 'save',
+                side_effect=exception.InstanceMappingUpdateConflict(
+                    uuid=uuids.inst, cell=new_cm.id, old_cell=None,
+                    expected_cell=new_cm.id,
+                    expected_old_cell=old_cm.id)) as mock_save:
+            self.assertRaises(
+                exception.InstanceMappingUpdateConflict,
+                self.compute_api._get_instance_cross_cell_lookup,
+                self.context, im, [], False)
+        mock_save.assert_called_once_with(
+            expected_cell=new_cm, expected_old_cell=old_cm)
+
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping')
+    @mock.patch('nova.context.scatter_gather_cells')
+    def _test_get_instance_cross_cell_deleted(
+            self, source, destination, mock_sg, mock_save_uid, *,
+            read_deleted, expected_instance):
+        """Deleted copies never finalize routing, even for read_deleted=yes."""
+        self.context.read_deleted = read_deleted
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+        im.obj_reset_changes(recursive=True)
+        mock_sg.return_value = {
+            uuids.old_cell: source,
+            uuids.new_cell: destination,
+        }
+
+        with mock.patch.object(im, 'save') as mock_save:
+            if expected_instance is None:
+                self.assertRaises(
+                    exception.InstanceNotFound,
+                    self.compute_api._get_instance_cross_cell_lookup,
+                    self.context, im, [], False)
+            else:
+                result = self.compute_api._get_instance_cross_cell_lookup(
+                    self.context, im, [], False)
+                self.assertIs(expected_instance, result)
+        source_missing = isinstance(source, exception.InstanceNotFound)
+        selected = destination if source_missing else source
+        selected_cell = new_cm if source_missing else old_cm
+        self.assertEqual(selected_cell.uuid, self.context.cell_uuid)
+        self.assertIs(old_cm, im.old_cell_mapping)
+        self.assertIs(new_cm, im.cell_mapping)
+        self.assertEqual(set(), im.obj_what_changed())
+        self.assertEqual(read_deleted, self.context.read_deleted)
+        mock_save.assert_not_called()
+        mock_save_uid.assert_called_once_with(im, selected)
+        mock_sg.assert_called_once()
+
+    @ddt.data('no', 'yes', 'only')
+    def test_get_instance_cross_cell_deleted_source_preserves_mapping(
+            self, read_deleted):
+        """A deleted source is still preferred over a ready destination."""
+        source = objects.Instance(
+            uuid=uuids.inst, deleted=True, task_state=None)
+        destination = objects.Instance(
+            uuid=uuids.inst, deleted=False, hidden=False)
+        expected = None if read_deleted == 'no' else source
+        self._test_get_instance_cross_cell_deleted(
+            source, destination, read_deleted=read_deleted,
+            expected_instance=expected)
+
+    @ddt.data('no', 'yes', 'only')
+    def test_get_instance_cross_cell_deleted_destination_preserves_mapping(
+            self, read_deleted):
+        """A deleted, unhidden destination must not complete the migration."""
+        source = exception.InstanceNotFound(instance_id=uuids.inst)
+        destination = objects.Instance(
+            uuid=uuids.inst, deleted=True, hidden=False)
+        expected = None if read_deleted == 'no' else destination
+        self._test_get_instance_cross_cell_deleted(
+            source, destination, read_deleted=read_deleted,
+            expected_instance=expected)
+
+    def test_get_instance_cross_cell_deleted_source_does_not_revert(self):
+        """Destination cleanup cannot restore ownership to a deleted source."""
+        source = objects.Instance(
+            uuid=uuids.inst, deleted=True, task_state=None)
+        self._test_get_instance_cross_cell_deleted(
+            source, exception.InstanceNotFound(instance_id=uuids.inst),
+            read_deleted='yes', expected_instance=source)
+
+    @ddt.data('no', 'only')
+    def test_get_instance_cross_cell_live_source_deleted_destination(
+            self, read_deleted):
+        """Visibility filtering must not substitute the destination copy."""
+        source = objects.Instance(
+            uuid=uuids.inst, deleted=False, task_state=None)
+        destination = objects.Instance(
+            uuid=uuids.inst, deleted=True, hidden=False)
+        expected = source if read_deleted == 'no' else None
+        self._test_get_instance_cross_cell_deleted(
+            source, destination, read_deleted=read_deleted,
+            expected_instance=expected)
+
+    @mock.patch('nova.compute.api.API._save_user_id_in_instance_mapping')
+    @mock.patch.object(objects.Instance, 'get_by_uuid')
+    @mock.patch('nova.context.scatter_gather_cells')
+    def test_get_instance_cross_cell_reads_deleted(
+            self, mock_sg, mock_get, mock_save_uid):
+        """Cell queries include deleted rows without changing caller policy."""
+        old_cm = objects.CellMapping(uuid=uuids.old_cell, name='old', id=1)
+        new_cm = objects.CellMapping(uuid=uuids.new_cell, name='new', id=2)
+        im = objects.InstanceMapping(
+            instance_uuid=uuids.inst,
+            cell_mapping=new_cm,
+            old_cell_mapping=old_cm)
+
+        def get_instance(cctxt, uuid, expected_attrs):
+            self.assertEqual('yes', cctxt.read_deleted)
+            self.assertEqual('no', self.context.read_deleted)
+            self.assertIsNot(self.context, cctxt)
+            if cctxt.cell_uuid == new_cm.uuid:
+                raise exception.InstanceNotFound(instance_id=uuid)
+            return objects.Instance(context=cctxt, uuid=uuid, deleted=True)
+
+        def scatter(ctxt, cells, timeout, fn, *args, **kwargs):
+            results = {}
+            for cm in cells:
+                cctxt = context.RequestContext.from_dict(ctxt.to_dict())
+                cctxt.cell_uuid = cm.uuid
+                try:
+                    results[cm.uuid] = fn(cctxt, *args, **kwargs)
+                except exception.InstanceNotFound as exc:
+                    results[cm.uuid] = exc
+                self.assertEqual('no', cctxt.read_deleted)
+            return results
+
+        mock_get.side_effect = get_instance
+        mock_sg.side_effect = scatter
+        with mock.patch.object(im, 'save'):
+            self.assertRaises(
+                exception.InstanceNotFound,
+                self.compute_api._get_instance_cross_cell_lookup,
+                self.context, im, ['metadata'], False)
+        self.assertEqual(2, mock_get.call_count)
+        self.assertEqual('no', self.context.read_deleted)
 
     def _list_of_instances(self, length=1):
         instances = []

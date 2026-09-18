@@ -744,7 +744,7 @@ def expected_errors(
 
     Specify which exceptions may occur when an API method is called. If an
     unexpected exception occurs then return a 500 instead and ask the user
-    of the API to file a bug report.
+    of the API to file a bug report. HTTP 503 is always allowed through.
     """
     def decorator(f):
         @functools.wraps(f)
@@ -775,7 +775,8 @@ def expected_errors(
                         t_errors = (errors,)
                     else:
                         t_errors = errors
-                    if exc.code in t_errors:
+                    # Service unavailability can affect any API request.
+                    if exc.code in t_errors or exc.code == 503:
                         raise
                 elif isinstance(exc, exception.Forbidden):
                     # Note(cyeoh): Special case to handle
