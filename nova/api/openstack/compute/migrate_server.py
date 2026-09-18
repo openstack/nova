@@ -159,7 +159,10 @@ class MigrateServerController(wsgi.Controller):
                               "'%(ex)s'", {'ex': ex})
             else:
                 raise exc.HTTPBadRequest(explanation=ex.format_message())
-        except exception.InstanceIsLocked as e:
+        except (
+            exception.InstanceIsLocked,
+            exception.InstanceUpdateConflict,
+        ) as e:
             raise exc.HTTPConflict(explanation=e.format_message())
         except (
             exception.ComputeHostNotFound,

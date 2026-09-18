@@ -5779,6 +5779,85 @@ class API:
                                                           instance,
                                                           messaging_timeout)
 
+    @block_shares_not_supported()
+    @block_extended_resource_request
+    @block_port_accelerators()
+    @reject_vdpa_instances(
+        instance_actions.LIVE_MIGRATION,
+        until=MIN_COMPUTE_VDPA_HOTPLUG_LIVE_MIGRATION
+    )
+    @block_accelerators()
+    @reject_legacy_vtpm_live_migration
+    @reject_mem_enc_instances(instance_actions.LIVE_MIGRATION)
+    @check_instance_lock
+    @check_instance_state(vm_state=[vm_states.ACTIVE, vm_states.PAUSED])
+    def live_migrate_v2(self, context, instance, dest_host=None,
+                        dest_availability_zone=None):
+        """Live migrate a server using the conductor-orchestrated flow."""
+        LOG.debug("Going to try to live migrate (v2) instance to %s",
+                  dest_host or "another host", instance=instance)
+
+        request_spec = objects.RequestSpec.get_by_instance_uuid(
+            context, instance.uuid)
+        inst_az_pin = request_spec.availability_zone
+
+        host_az = None
+        if dest_availability_zone:
+            available_zones = availability_zones.get_availability_zones(
+                context, self.host_api, get_only_available=True)
+            if dest_availability_zone not in available_zones:
+                raise exception.MigrationPreCheckError(
+                    reason=_("The requested availability zone is not "
+                             "available"))
+
+            # Instance's current pinned AZ must match requested AZ
+            if inst_az_pin not in (dest_availability_zone, None):
+                raise exception.InstanceUpdateConflict(
+                    "Instance is pinned to AZ %s" % inst_az_pin)
+
+        if dest_host:
+            try:
+                objects.HostMapping.get_by_host(context, dest_host)
+            except exception.HostMappingNotFound:
+                raise exception.ComputeHostNotFound(host=dest_host)
+            host_az = availability_zones.get_host_availability_zone(
+                context, dest_host)
+
+            # Instance's current pinned AZ must match host's AZ
+            if inst_az_pin not in (host_az, None):
+                raise exception.InstanceUpdateConflict(
+                    ("Instance is pinned to AZ %s "
+                     "and target host's AZ %s") % (inst_az_pin,
+                                                   host_az))
+
+            # Requested AZ must match host's AZ
+            if dest_availability_zone not in (host_az, None):
+                raise exception.InstanceUpdateConflict(
+                    ("Conflict between requested AZ %s "
+                     "and target host's AZ %s") % (dest_availability_zone,
+                                                   host_az))
+
+        bdms = objects.BlockDeviceMappingList.get_by_instance_uuid(
+            context, instance.uuid)
+        self._check_volume_status(context, bdms)
+
+        instance.task_state = task_states.MIGRATING
+        instance.save(expected_task_state=[None])
+
+        self._record_action_start(context, instance,
+                                  instance_actions.LIVE_MIGRATION)
+
+        try:
+            self.compute_task_api.live_migrate_instance_v2(
+                context, instance, dest_host=dest_host,
+                dest_availability_zone=dest_availability_zone,
+                request_spec=request_spec)
+        except oslo_exceptions.MessagingTimeout as messaging_timeout:
+            with excutils.save_and_reraise_exception():
+                compute_utils.add_instance_fault_from_exc(context,
+                                                          instance,
+                                                          messaging_timeout)
+
     @check_instance_lock
     @check_instance_state(vm_state=[vm_states.ACTIVE],
                           task_state=[task_states.MIGRATING])

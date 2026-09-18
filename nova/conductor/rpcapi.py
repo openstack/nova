@@ -289,6 +289,7 @@ class ComputeTaskAPI(object):
     1.24 - Add reimage_boot_volume parameter to rebuild_instance()
     1.25 - Add target_state parameter to rebuild_instance()
     1.26 - Added attach_volume()
+    1.27 - Added live_migrate_instance_v2()
     """
 
     def __init__(self):
@@ -309,6 +310,19 @@ class ComputeTaskAPI(object):
         version = '1.15'
         cctxt = self.client.prepare(version=version)
         cctxt.cast(context, 'live_migrate_instance', **kw)
+
+    def live_migrate_instance_v2(self, context, instance, dest_host=None,
+                                 dest_availability_zone=None,
+                                 request_spec=None):
+        version = '1.27'
+        if not self.client.can_send_version(version):
+            raise exception.ServiceTooOld(_('nova-conductor too old'))
+        kw = {'instance': instance,
+              'dest_host': dest_host,
+              'dest_availability_zone': dest_availability_zone,
+              'request_spec': request_spec}
+        cctxt = self.client.prepare(version=version)
+        cctxt.cast(context, 'live_migrate_instance_v2', **kw)
 
     # TODO(melwitt): Remove the reservations parameter in version 2.0 of the
     # RPC API.

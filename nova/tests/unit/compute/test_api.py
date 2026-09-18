@@ -3001,6 +3001,193 @@ class _ComputeAPIUnitTestMixIn(object):
             mock_get_volume.assert_called_once_with(self.context,
                                                     volume["id"])
 
+    @ddt.data(
+        (None, 'host1', None),
+        ('az1', 'host1', None),
+        (None, None, 'az1'),
+        ('az1', None, 'az1'),
+        (None, 'host1', 'az1'),
+        ('az1', 'host1', 'az1'))
+    @ddt.unpack
+    @mock.patch('nova.availability_zones.get_availability_zones',
+                return_value=['az1'])
+    @mock.patch('nova.availability_zones.get_host_availability_zone',
+                return_value='az1')
+    @mock.patch.object(objects.RequestSpec, 'get_by_instance_uuid')
+    @mock.patch.object(objects.Instance, 'save')
+    @mock.patch.object(objects.InstanceAction, 'action_start')
+    @mock.patch.object(objects.HostMapping, 'get_by_host')
+    @mock.patch.object(objects.BlockDeviceMappingList, 'get_by_instance_uuid')
+    @mock.patch.object(compute_api.API, '_check_volume_status')
+    def test_live_migrate_v2(self, inst_az, dest_host, dest_az,
+                             mock_check_volume_status, mock_get_bdms,
+                             mock_hm, action, save, get_spec, mock_host_az,
+                             mock_azs):
+        instance = self._create_instance_obj(
+            params={'availability_zone': 'source-az'})
+        fake_spec = objects.RequestSpec(availability_zone=inst_az)
+        get_spec.return_value = fake_spec
+        api = conductor.api.ComputeTaskAPI
+        with mock.patch.object(api, 'live_migrate_instance_v2') as task:
+            self.compute_api.live_migrate_v2(
+                self.context, instance, dest_host=dest_host,
+                dest_availability_zone=dest_az)
+            self.assertEqual(task_states.MIGRATING, instance.task_state)
+            task.assert_called_once_with(
+                self.context, instance, dest_host=dest_host,
+                dest_availability_zone=dest_az,
+                request_spec=fake_spec)
+        get_spec.assert_called_once_with(self.context, instance.uuid)
+        self.assertEqual(inst_az, fake_spec.availability_zone)
+        if dest_host:
+            mock_hm.assert_called_once_with(self.context, dest_host)
+            mock_host_az.assert_called_once_with(self.context, dest_host)
+        else:
+            mock_hm.assert_not_called()
+            mock_host_az.assert_not_called()
+        if dest_az:
+            mock_azs.assert_called_once_with(
+                self.context, self.compute_api.host_api,
+                get_only_available=True)
+        else:
+            mock_azs.assert_not_called()
+        mock_get_bdms.assert_called_once_with(self.context, instance.uuid)
+        mock_check_volume_status.assert_called_once_with(
+            self.context, mock_get_bdms.return_value)
+        save.assert_called_once_with(expected_task_state=[None])
+        action.assert_called_once_with(
+            self.context, instance.uuid, instance_actions.LIVE_MIGRATION,
+            want_result=False)
+
+    @ddt.data(None, 'az1')
+    @mock.patch.object(objects.BlockDeviceMappingList, 'get_by_instance_uuid',
+                       return_value=[])
+    @mock.patch.object(objects.RequestSpec, 'get_by_instance_uuid')
+    @mock.patch.object(objects.Instance, 'save')
+    @mock.patch.object(objects.InstanceAction, 'action_start')
+    def test_live_migrate_v2_no_host(self, inst_az, _action, _save, get_spec,
+                                    get_bdms):
+        instance = self._create_instance_obj()
+        fake_spec = objects.RequestSpec(availability_zone=inst_az)
+        get_spec.return_value = fake_spec
+        api = conductor.api.ComputeTaskAPI
+        with test.nested(
+            mock.patch.object(api, 'live_migrate_instance_v2'),
+            mock.patch('nova.availability_zones.get_host_availability_zone'),
+            mock.patch('nova.availability_zones.get_availability_zones'),
+        ) as (task, mock_host_az, mock_azs):
+            self.compute_api.live_migrate_v2(self.context, instance)
+            task.assert_called_once_with(
+                self.context, instance, dest_host=None,
+                dest_availability_zone=None,
+                request_spec=fake_spec)
+            mock_host_az.assert_not_called()
+            mock_azs.assert_not_called()
+
+    def _assert_live_migrate_v2_rejected(self, instance, expected_exc,
+                                        message, **kwargs):
+        with test.nested(
+            mock.patch.object(objects.Instance, 'save'),
+            mock.patch.object(objects.InstanceAction, 'action_start'),
+            mock.patch.object(objects.BlockDeviceMappingList,
+                              'get_by_instance_uuid'),
+            mock.patch.object(self.compute_api, '_check_volume_status'),
+            mock.patch.object(self.compute_api.compute_task_api,
+                              'live_migrate_instance_v2'),
+        ) as (save, action, get_bdms, check_volumes, task):
+            exc = self.assertRaises(
+                expected_exc, self.compute_api.live_migrate_v2,
+                self.context, instance, **kwargs)
+            self.assertIn(message, str(exc))
+            self.assertIsNone(instance.task_state)
+            save.assert_not_called()
+            action.assert_not_called()
+            get_bdms.assert_not_called()
+            check_volumes.assert_not_called()
+            task.assert_not_called()
+
+    @mock.patch.object(objects.RequestSpec, 'get_by_instance_uuid')
+    @mock.patch.object(objects.HostMapping, 'get_by_host',
+                       side_effect=exception.HostMappingNotFound(name='bad'))
+    def test_live_migrate_v2_host_not_found(self, mock_hm, get_spec):
+        instance = self._create_instance_obj()
+        get_spec.return_value = objects.RequestSpec(availability_zone=None)
+        self._assert_live_migrate_v2_rejected(
+            instance, exception.ComputeHostNotFound, 'bad', dest_host='bad')
+        mock_hm.assert_called_once_with(self.context, 'bad')
+
+    @ddt.data(
+        (None, 'host1', 'az2',
+         "Conflict between requested AZ az2 and target host's AZ az1"),
+        ('az2', None, 'az1', 'Instance is pinned to AZ az2'),
+        ('az2', 'host1', 'az1', 'Instance is pinned to AZ az2'),
+        ('az2', 'host1', None,
+         "Instance is pinned to AZ az2 and target host's AZ az1"),
+        ('az2', 'host1', 'az2',
+         "Instance is pinned to AZ az2 and target host's AZ az1"))
+    @ddt.unpack
+    @mock.patch.object(objects.RequestSpec, 'get_by_instance_uuid')
+    @mock.patch('nova.availability_zones.get_availability_zones',
+                return_value=['az1', 'az2'])
+    @mock.patch('nova.availability_zones.get_host_availability_zone',
+                return_value='az1')
+    @mock.patch.object(objects.HostMapping, 'get_by_host')
+    def test_live_migrate_v2_az_conflict(self, inst_az, dest_host, dest_az,
+                                       message, mock_hm, mock_az,
+                                       mock_azs, get_spec):
+        instance = self._create_instance_obj()
+        get_spec.return_value = objects.RequestSpec(availability_zone=inst_az)
+        self._assert_live_migrate_v2_rejected(
+            instance, exception.InstanceUpdateConflict, message,
+            dest_host=dest_host, dest_availability_zone=dest_az)
+        self.assertEqual(inst_az, get_spec.return_value.availability_zone)
+
+    @ddt.data((None, None), (None, 'host1'),
+              ('az1', None), ('az1', 'host1'))
+    @ddt.unpack
+    @mock.patch.object(objects.RequestSpec, 'get_by_instance_uuid')
+    @mock.patch.object(objects.HostMapping, 'get_by_host')
+    @mock.patch('nova.availability_zones.get_host_availability_zone',
+                return_value='az2')
+    @mock.patch('nova.availability_zones.get_availability_zones',
+                return_value=['az1', 'az3'])
+    def test_live_migrate_v2_invalid_az(self, inst_az, dest_host, mock_azs,
+                                      mock_host_az, mock_hm, get_spec):
+        instance = self._create_instance_obj()
+        get_spec.return_value = objects.RequestSpec(availability_zone=inst_az)
+        self._assert_live_migrate_v2_rejected(
+            instance, exception.MigrationPreCheckError,
+            'The requested availability zone is not available',
+            dest_host=dest_host, dest_availability_zone='az2')
+        mock_azs.assert_called_once_with(
+            self.context, self.compute_api.host_api, get_only_available=True)
+        mock_hm.assert_not_called()
+        mock_host_az.assert_not_called()
+
+    @mock.patch.object(objects.HostMapping, 'get_by_host')
+    @mock.patch('nova.availability_zones.get_host_availability_zone',
+                return_value='az1')
+    @mock.patch.object(objects.BlockDeviceMappingList, 'get_by_instance_uuid',
+                       return_value=[])
+    @mock.patch.object(compute_utils, 'add_instance_fault_from_exc')
+    @mock.patch.object(objects.RequestSpec, 'get_by_instance_uuid')
+    @mock.patch.object(objects.InstanceAction, 'action_start')
+    @mock.patch.object(objects.Instance, 'save')
+    def test_live_migrate_v2_messaging_timeout(self, _save, _action,
+                                               get_spec, add_fault,
+                                               get_bdms, mock_host_az,
+                                               mock_hm):
+        instance = self._create_instance_obj()
+        get_spec.return_value = objects.RequestSpec(availability_zone=None)
+        api = conductor.api.ComputeTaskAPI
+        with mock.patch.object(api, 'live_migrate_instance_v2',
+                               side_effect=oslo_exceptions.MessagingTimeout):
+            self.assertRaises(oslo_exceptions.MessagingTimeout,
+                              self.compute_api.live_migrate_v2,
+                              self.context, instance,
+                              dest_host='fake_dest_host')
+            add_fault.assert_called_once()
+
     def _get_volumes_for_test_swap_volume(self):
         volumes = {}
         volumes[uuids.old_volume] = {

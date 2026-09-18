@@ -4572,6 +4572,38 @@ class ConductorTaskTestCase(_BaseTaskTestCase, test_compute.BaseTestCase):
             disk_over_commit=None, request_spec=reqspec)
         mock_execute.assert_called_once_with()
 
+    def test_live_migrate_instance_v2_stub(self):
+        """Tests that the stub handler creates a Migration and sets error."""
+        instance = self.params['build_requests'][0].instance
+        instance.vm_state = vm_states.ACTIVE
+        reqspec = self.params['request_specs'][0]
+
+        im = objects.InstanceMapping.get_by_instance_uuid(
+            self.ctxt, instance.uuid)
+        im.cell_mapping = self.cell_mappings[test.CELL1_NAME]
+        im.save()
+
+        original_event_start = objects.InstanceActionEvent.event_start
+
+        def fake_event_start(_cls, ctxt, *args, **kwargs):
+            self.assertIsNotNone(ctxt.db_connection, 'Context is not targeted')
+            original_event_start(ctxt, *args, **kwargs)
+
+        self.stub_out(
+            'nova.objects.InstanceActionEvent.event_start', fake_event_start)
+
+        self.conductor.live_migrate_instance_v2(
+            self.ctxt, instance, dest_host='fake_dest',
+            dest_availability_zone='az1', request_spec=reqspec)
+
+        migrations = objects.MigrationList.get_by_filters(
+            self.ctxt, {'instance_uuid': instance.uuid})
+        self.assertEqual(1, len(migrations))
+        migration = migrations[0]
+        self.assertEqual('fake_dest', migration.dest_compute)
+        self.assertEqual('error', migration.status)
+        self.assertEqual('live-migration', migration.migration_type)
+
     @mock.patch('nova.objects.BlockDeviceMapping.save')
     @mock.patch.object(compute_rpcapi.ComputeAPI, 'reserve_block_device_name')
     def test_create_volume_bdm_call_reserve_dev_name(self, mock_reserve,
@@ -4999,6 +5031,28 @@ class ConductorTaskRPCAPITestCase(_BaseTaskTestCase,
               }
             cctxt_mock.cast.assert_called_once_with(
                 self.context, 'live_migrate_instance', **kw)
+        _test()
+
+    def test_live_migrate_instance_v2(self):
+        inst = fake_instance.fake_db_instance()
+        inst_obj = objects.Instance._from_db_object(
+            self.context, objects.Instance(), inst, [])
+        version = '1.27'
+        cctxt_mock = mock.MagicMock()
+
+        @mock.patch.object(self.conductor.client, 'prepare',
+                          return_value=cctxt_mock)
+        def _test(prepare_mock):
+            self.conductor.live_migrate_instance_v2(
+                self.context, inst_obj, dest_host='destination',
+                dest_availability_zone='az1', request_spec=None)
+            prepare_mock.assert_called_with(version=version)
+            kw = {'instance': inst_obj,
+                  'dest_host': 'destination',
+                  'dest_availability_zone': 'az1',
+                  'request_spec': None}
+            cctxt_mock.cast.assert_called_once_with(
+                self.context, 'live_migrate_instance_v2', **kw)
         _test()
 
     @mock.patch.object(objects.InstanceMapping, 'get_by_instance_uuid')

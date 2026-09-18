@@ -315,6 +315,11 @@ class MigrateServerTests(admin_only_action_common.CommonTests):
         self._test_migrate_live_failed_with_exception(
             exception.MigrationPreCheckError(reason=''))
 
+    def test_migrate_live_instance_update_conflict(self):
+        self._test_migrate_live_failed_with_exception(
+            exception.InstanceUpdateConflict('Instance is pinned to AZ az1'),
+            expected_exc=webob.exc.HTTPConflict)
+
     def test_migrate_live_migration_with_unexpected_error(self):
         self._test_migrate_live_failed_with_exception(
             exception.MigrationError(reason=''),
