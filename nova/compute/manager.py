@@ -8815,28 +8815,20 @@ class ComputeManager(manager.Manager):
         """
         return self.driver.check_instance_shared_storage_remote(ctxt, data)
 
-    @wrap_exception()
-    @wrap_instance_event(prefix='compute')
-    @wrap_instance_fault
-    def check_can_live_migrate_destination(self, ctxt, instance,
-                                           block_migration, disk_over_commit,
-                                           migration, limits):
-        """Check if it is possible to execute live migration.
+    def _check_can_live_migrate_at_dest(self, ctxt, instance,
+                                        block_migration, disk_over_commit):
+        """Initial destination-side checks for live migration feasibility.
 
-        This runs checks on the destination host, and then calls
-        back to the source host to check the results.
+        Validates instance group policy, gathers compute info, runs the
+        driver's destination check, and determines NUMA live migration
+        support.
 
-        :param context: security context
-        :param instance: dict of instance data
+        :param ctxt: security context
+        :param instance: Instance object
         :param block_migration: if true, prepare for block migration
-                                if None, calculate it in driver
         :param disk_over_commit: if true, allow disk over commit
-                                 if None, ignore disk usage checking
-        :param migration: objects.Migration object for this live migration.
-        :param limits: objects.SchedulerLimits object for this live migration.
-        :returns: a LiveMigrateData object (hypervisor-dependent)
+        :returns: dest_check_data from the virt driver
         """
-
         # Error out if this host cannot accept the new instance due
         # to anti-affinity. This check at this moment is not very accurate, as
         # multiple requests may be happening concurrently and miss the lock,
@@ -8858,6 +8850,95 @@ class ComputeManager(manager.Manager):
             instance, src_compute_info, dst_compute_info,
             block_migration, disk_over_commit)
         LOG.debug('destination check data is %s', dest_check_data)
+        return dest_check_data
+
+    def _complete_live_migration_checks_at_dest(self, ctxt, instance,
+                                                migrate_data,
+                                                dest_check_data,
+                                                migration, limits, allocs):
+        """Finalize destination-side live migration checks.
+
+        Called after the source check has returned migrate_data. Claims
+        NUMA topology, PCI devices (flavor-based and VIF-based), and
+        validates source migrate data at the destination.
+
+        :param ctxt: security context
+        :param instance: Instance object
+        :param migrate_data: LiveMigrateData from source check
+        :param dest_check_data: dest_check_data from initial dest check
+        :param migration: objects.Migration object
+        :param limits: objects.SchedulerLimits object
+        :param allocs: allocations dict for this instance
+        :returns: updated migrate_data
+        """
+        if ('src_supports_numa_live_migration' in migrate_data and
+                migrate_data.src_supports_numa_live_migration):
+            migrate_data = self._live_migration_claim(
+                ctxt, instance, migrate_data, migration, limits, allocs)
+        elif 'dst_supports_numa_live_migration' in dest_check_data:
+            LOG.info('Destination was ready for NUMA live migration, '
+                     'but the source virt driver does not support it.',
+                     instance=instance)
+
+        # At this point, we know that this compute node (destination)
+        # potentially has enough live-migratable PCI devices, based on the
+        # fact that the scheduler selected this host as the destination.
+        # The claim code below is the decisive step to move from a
+        # potentially correct to a known to be correct destination.
+        flavored_pci_reqs = [
+            pci_req
+            for pci_req in instance.pci_requests.requests
+            if pci_req.source == objects.InstancePCIRequest.FLAVOR_ALIAS
+        ]
+
+        migrate_data.pci_dev_map_src_dst = self._flavor_based_pci_claim(
+            ctxt, instance, flavored_pci_reqs
+        )
+
+        if self.network_api.has_port_binding_extension(ctxt):
+            # Create migrate_data vifs if not provided by driver.
+            if 'vifs' not in migrate_data:
+                migrate_data.vifs = (
+                    migrate_data_obj.
+                    VIFMigrateData.create_skeleton_migrate_vifs(
+                        instance.get_network_info()))
+            # Claim PCI devices for VIFs on destination (if needed)
+            port_id_to_pci = self._claim_pci_for_instance_vifs(
+                ctxt, instance)
+            # Update migrate VIFs with the newly claimed PCI devices
+            self._update_migrate_vifs_profile_with_pci(
+                migrate_data.vifs, port_id_to_pci)
+        # This should always be the last check as we persist some internal
+        # dictionary value in the libvirt driver.
+        migrate_data = self.driver.check_source_migrate_data_at_dest(
+            ctxt, instance, migrate_data, migration, limits, allocs)
+        return migrate_data
+
+    @wrap_exception()
+    @wrap_instance_event(prefix='compute')
+    @wrap_instance_fault
+    def check_can_live_migrate_destination(self, ctxt, instance,
+                                           block_migration, disk_over_commit,
+                                           migration, limits):
+        """Check if it is possible to execute live migration.
+
+        This runs checks on the destination host, and then calls
+        back to the source host to check the results.
+
+        :param ctxt: security context
+        :param instance: dict of instance data
+        :param block_migration: if true, prepare for block migration
+                                if None, calculate it in driver
+        :param disk_over_commit: if true, allow disk over commit
+                                 if None, ignore disk usage checking
+        :param migration: objects.Migration object for this live migration.
+        :param limits: objects.SchedulerLimits object for this live migration.
+        :returns: a LiveMigrateData object (hypervisor-dependent)
+        """
+        # NOTE(danms): This is the RPC interface for the common helper we
+        # call from both legacy and v2 migration paths.
+        dest_check_data = self._check_can_live_migrate_at_dest(
+            ctxt, instance, block_migration, disk_over_commit)
         try:
             allocs = self.reportclient.get_allocations_for_consumer(
                 ctxt, instance.uuid)
@@ -8875,47 +8956,9 @@ class ComputeManager(manager.Manager):
                             'ex': ex
                         }
                 raise exception.MigrationPreCheckError(msg)
-            if ('src_supports_numa_live_migration' in migrate_data and
-                    migrate_data.src_supports_numa_live_migration):
-                migrate_data = self._live_migration_claim(
-                    ctxt, instance, migrate_data, migration, limits, allocs)
-            elif 'dst_supports_numa_live_migration' in dest_check_data:
-                LOG.info('Destination was ready for NUMA live migration, '
-                         'but the source virt driver does not support it.',
-                         instance=instance)
-
-            # At this point, we know that this compute node (destination)
-            # potentially has enough live-migratable PCI devices, based on the
-            # fact that the scheduler selected this host as the destination.
-            # The claim code below is the decisive step to move from a
-            # potentially correct to a known to be correct destination.
-            flavored_pci_reqs = [
-                pci_req
-                for pci_req in instance.pci_requests.requests
-                if pci_req.source == objects.InstancePCIRequest.FLAVOR_ALIAS
-            ]
-
-            migrate_data.pci_dev_map_src_dst = self._flavor_based_pci_claim(
-                ctxt, instance, flavored_pci_reqs
-            )
-
-            if self.network_api.has_port_binding_extension(ctxt):
-                # Create migrate_data vifs if not provided by driver.
-                if 'vifs' not in migrate_data:
-                    migrate_data.vifs = (
-                        migrate_data_obj.
-                        VIFMigrateData.create_skeleton_migrate_vifs(
-                            instance.get_network_info()))
-                # Claim PCI devices for VIFs on destination (if needed)
-                port_id_to_pci = self._claim_pci_for_instance_vifs(
-                    ctxt, instance)
-                # Update migrate VIFs with the newly claimed PCI devices
-                self._update_migrate_vifs_profile_with_pci(
-                    migrate_data.vifs, port_id_to_pci)
-            # This should always be the last check as we persist some internal
-            # dictionary value in the libvirt driver.
-            migrate_data = self.driver.check_source_migrate_data_at_dest(
-                ctxt, instance, migrate_data, migration, limits, allocs)
+            migrate_data = self._complete_live_migration_checks_at_dest(
+                ctxt, instance, migrate_data, dest_check_data,
+                migration, limits, allocs)
         finally:
             self.driver.cleanup_live_migration_destination_check(ctxt,
                     dest_check_data)
@@ -9032,18 +9075,13 @@ class ComputeManager(manager.Manager):
             delattr(source_check_data, 'src_supports_numa_live_migration')
         return source_check_data
 
-    @wrap_exception()
-    @wrap_instance_event(prefix='compute')
-    @wrap_instance_fault
-    def check_can_live_migrate_source(self, ctxt, instance, dest_check_data):
-        """Check if it is possible to execute live migration.
-
-        This checks if the live migration can succeed, based on the
-        results from check_can_live_migrate_destination.
+    def _do_check_can_live_migrate_source(self, ctxt, instance,
+                                          dest_check_data):
+        """Inner logic for source-side live migration check.
 
         :param ctxt: security context
-        :param instance: dict of instance data
-        :param dest_check_data: result of check_can_live_migrate_destination
+        :param instance: Instance object
+        :param dest_check_data: result of destination check
         :returns: a LiveMigrateData object
         """
         bdms = objects.BlockDeviceMappingList.get_by_instance_uuid(
@@ -9059,6 +9097,25 @@ class ComputeManager(manager.Manager):
         result = self._source_can_numa_live_migrate(dest_check_data, result)
         LOG.debug('source check data is %s', result)
         return result
+
+    @wrap_exception()
+    @wrap_instance_event(prefix='compute')
+    @wrap_instance_fault
+    def check_can_live_migrate_source(self, ctxt, instance, dest_check_data):
+        """Check if it is possible to execute live migration.
+
+        This checks if the live migration can succeed, based on the
+        results from check_can_live_migrate_destination.
+
+        :param ctxt: security context
+        :param instance: dict of instance data
+        :param dest_check_data: result of check_can_live_migrate_destination
+        :returns: a LiveMigrateData object
+        """
+        # NOTE(danms): This is the RPC interface for the common helper we
+        # call from both legacy and v2 migration paths.
+        return self._do_check_can_live_migrate_source(
+            ctxt, instance, dest_check_data)
 
     @wrap_exception()
     @wrap_instance_event(prefix='compute')
@@ -9095,28 +9152,25 @@ class ComputeManager(manager.Manager):
         if key is not None:
             self._record_task_end(key)
 
-    def _do_pre_live_migration(self, context, instance, disk, migrate_data):
-        LOG.debug('pre_live_migration data is %s', migrate_data)
+    def _setup_destination_for_live_migration(self, context, instance, disk,
+                                               migrate_data, bdms,
+                                               network_info):
+        """Common destination setup work for live migration.
 
-        # Error out if this host cannot accept the new instance due
-        # to anti-affinity. At this point the migration is already in-progress,
-        # so this is the definitive moment to abort due to the policy
-        # violation. Also, it should be safe to explode here. The instance
-        # status remains ACTIVE, migration status failed.
-        self._validate_instance_group_policy(context, instance)
+        Creates new volume attachments on the destination, calls the
+        driver to prepare for live migration (plug VIFs, connect
+        volumes), sets up networks, and completes volume attachments.
+        On failure, rolls back volume attachments locally.
 
+        :param context: security context
+        :param instance: Instance object
+        :param disk: disk info of instance
+        :param migrate_data: LiveMigrateData object
+        :param bdms: BlockDeviceMappingList for the instance
+        :param network_info: NetworkInfo for the instance
+        :returns: updated migrate_data
+        """
         migrate_data.old_vol_attachment_ids = {}
-        bdms = objects.BlockDeviceMappingList.get_by_instance_uuid(
-            context, instance.uuid)
-        network_info = self.network_api.get_instance_nw_info(context, instance)
-        self._notify_about_instance_usage(
-            context, instance, "live_migration.pre.start",
-            network_info=network_info)
-        compute_utils.notify_about_instance_action(
-            context, instance, self.host,
-            action=fields.NotificationAction.LIVE_MIGRATION_PRE,
-            phase=fields.NotificationPhase.START, bdms=bdms)
-
         connector = None
         try:
             for bdm in bdms:
@@ -9219,6 +9273,32 @@ class ComputeManager(manager.Manager):
             if bdm.is_volume and bdm.attachment_id is not None:
                 self.volume_api.attachment_complete(context,
                                                     bdm.attachment_id)
+
+        return migrate_data
+
+    def _do_pre_live_migration(self, context, instance, disk, migrate_data):
+        LOG.debug('pre_live_migration data is %s', migrate_data)
+
+        # Error out if this host cannot accept the new instance due
+        # to anti-affinity. At this point the migration is already in-progress,
+        # so this is the definitive moment to abort due to the policy
+        # violation. Also, it should be safe to explode here. The instance
+        # status remains ACTIVE, migration status failed.
+        self._validate_instance_group_policy(context, instance)
+
+        bdms = objects.BlockDeviceMappingList.get_by_instance_uuid(
+            context, instance.uuid)
+        network_info = self.network_api.get_instance_nw_info(context, instance)
+        self._notify_about_instance_usage(
+            context, instance, "live_migration.pre.start",
+            network_info=network_info)
+        compute_utils.notify_about_instance_action(
+            context, instance, self.host,
+            action=fields.NotificationAction.LIVE_MIGRATION_PRE,
+            phase=fields.NotificationPhase.START, bdms=bdms)
+
+        migrate_data = self._setup_destination_for_live_migration(
+            context, instance, disk, migrate_data, bdms, network_info)
 
         self._notify_about_instance_usage(
                      context, instance, "live_migration.pre.end",
@@ -9763,6 +9843,47 @@ class ComputeManager(manager.Manager):
                 instance.save()
             raise
 
+    def _unplug_vifs_at_source(self, ctxt, instance, network_info,
+                               migrate_data):
+        """Unplug VIFs on the source host after live migration.
+
+        Uses source VIFs stashed in migrate_data if available (since VIF
+        type may have changed on the destination), otherwise uses the
+        current network_info.
+
+        :param ctxt: security context
+        :param instance: Instance object
+        :param network_info: NetworkInfo for the instance
+        :param migrate_data: LiveMigrateData object
+        :returns: (unplug_nw_info, destroy_vifs) - the network info used
+            for unplugging, and whether VIFs need to be destroyed in
+            driver cleanup
+        """
+        destroy_vifs = False
+        try:
+            # It's possible that the vif type changed on the destination
+            # host and is already bound and active, so we need to use the
+            # stashed source vifs in migrate_data.vifs (if present) to unplug
+            # on the source host.
+            unplug_nw_info = network_info
+            if migrate_data and 'vifs' in migrate_data:
+                nw_info = []
+                for migrate_vif in migrate_data.vifs:
+                    nw_info.append(migrate_vif.source_vif)
+                unplug_nw_info = network_model.NetworkInfo.hydrate(nw_info)
+                LOG.debug('Calling driver.post_live_migration_at_source '
+                          'with original source VIFs from migrate_data: %s',
+                          unplug_nw_info, instance=instance)
+            self.driver.post_live_migration_at_source(ctxt, instance,
+                                                      unplug_nw_info)
+        except NotImplementedError as ex:
+            LOG.debug(ex, instance=instance)
+            # For all hypervisors other than libvirt, there is a possibility
+            # they are unplugging networks from source node in the cleanup
+            # method
+            destroy_vifs = True
+        return unplug_nw_info, destroy_vifs
+
     @wrap_exception()
     @wrap_instance_fault
     def _post_live_migration(self, ctxt, instance, dest,
@@ -9834,29 +9955,8 @@ class ComputeManager(manager.Manager):
             self._post_live_migration_remove_source_vol_connections(
                 ctxt, instance, source_bdms)
 
-        destroy_vifs = False
-        try:
-            # It's possible that the vif type changed on the destination
-            # host and is already bound and active, so we need to use the
-            # stashed source vifs in migrate_data.vifs (if present) to unplug
-            # on the source host.
-            unplug_nw_info = network_info
-            if migrate_data and 'vifs' in migrate_data:
-                nw_info = []
-                for migrate_vif in migrate_data.vifs:
-                    nw_info.append(migrate_vif.source_vif)
-                unplug_nw_info = network_model.NetworkInfo.hydrate(nw_info)
-                LOG.debug('Calling driver.post_live_migration_at_source '
-                          'with original source VIFs from migrate_data: %s',
-                          unplug_nw_info, instance=instance)
-            self.driver.post_live_migration_at_source(ctxt, instance,
-                                                      unplug_nw_info)
-        except NotImplementedError as ex:
-            LOG.debug(ex, instance=instance)
-            # For all hypervisors other than libvirt, there is a possibility
-            # they are unplugging networks from source node in the cleanup
-            # method
-            destroy_vifs = True
+        unplug_nw_info, destroy_vifs = self._unplug_vifs_at_source(
+            ctxt, instance, network_info, migrate_data)
 
         # Free instance allocations on source before claims are allocated on
         # destination node
