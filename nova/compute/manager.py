@@ -7086,8 +7086,11 @@ class ComputeManager(manager.Manager):
             # or 'disabled' though.
             return 'enabled' if enabled else 'disabled'
 
-    @wrap_exception()
+    # NOTE(cardoe): expected_exceptions does not use functools.wraps, so
+    # skip_automatic_rpc_tracking must stay outside it to keep its attribute.
     @manager.skip_automatic_rpc_tracking
+    @messaging.expected_exceptions(NotImplementedError)
+    @wrap_exception()
     def get_host_uptime(self, context):
         """Returns the result of calling "uptime" on the target host."""
         return self.driver.get_host_uptime()

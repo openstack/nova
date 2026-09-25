@@ -17392,6 +17392,22 @@ class ComputeManagerInstanceUsageAuditTestCase(test.TestCase):
                          ' instance')
 
 
+class ComputeManagerGetHostUptimeTestCase(test.NoDBTestCase):
+
+    def setUp(self):
+        super(ComputeManagerGetHostUptimeTestCase, self).setUp()
+        self.compute = manager.ComputeManager()
+        self.context = context.RequestContext(user_id=fakes.FAKE_USER_ID,
+                                              project_id=fakes.FAKE_PROJECT_ID)
+
+    def test_get_host_uptime_not_implemented_is_expected(self):
+        """NotImplementedError is expected so the RPC server won't log it."""
+        with mock.patch.object(self.compute.driver, 'get_host_uptime',
+                               side_effect=NotImplementedError):
+            self.assertRaises(messaging.ExpectedException,
+                              self.compute.get_host_uptime, self.context)
+
+
 @ddt.ddt
 class ComputeManagerSetHostEnabledTestCase(test.NoDBTestCase):
 
