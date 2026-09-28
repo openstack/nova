@@ -19,6 +19,7 @@ from oslo_utils.fixture import uuidsentinel as uuids
 
 from nova.api.openstack.compute import server_external_events \
                                                  as server_external_events_v21
+from nova import context as nova_context
 from nova import exception
 from nova import objects
 from nova.objects import instance as instance_obj
@@ -44,6 +45,7 @@ fake_cells = [objects.CellMapping(uuid=uuids.cell1, database_connection="db1"),
               objects.CellMapping(uuid=uuids.cell2, database_connection="db2")]
 fake_instance_mappings = [
         objects.InstanceMapping(cell_mapping=fake_cells[instance.id % 2],
+                                old_cell_mapping=None,
                                 instance_uuid=instance.uuid)
         for instance in fake_instances.values()]
 
@@ -67,6 +69,55 @@ def fake_get_by_instance_uuids(cls, context, uuids):
     mappings = [im for im in fake_instance_mappings
                 if im.instance_uuid in uuids]
     return objects.InstanceMappingList(objects=mappings)
+
+
+class ServerExternalEventsCellRoutingTest(test.NoDBTestCase):
+
+    @mock.patch.object(objects.InstanceList, 'get_by_filters')
+    def test_instance_is_queried_in_current_and_old_cells(self, get_instances):
+        api = server_external_events_v21.ServerExternalEventsController()
+        context = nova_context.get_admin_context()
+        mapping = objects.InstanceMapping(
+            instance_uuid=uuids.instance, cell_mapping=fake_cells[0],
+            old_cell_mapping=fake_cells[1])
+        queried_uuids = {}
+
+        def get_by_filters(context, filters, expected_attrs):
+            queried_uuids[context.cell_uuid] = filters['uuid']
+            return objects.InstanceList(objects=[])
+
+        get_instances.side_effect = get_by_filters
+        api._get_instances_all_cells(context, [uuids.instance], [mapping])
+
+        self.assertEqual(2, get_instances.call_count)
+        self.assertEqual({uuids.cell1: [uuids.instance],
+                          uuids.cell2: [uuids.instance]}, queried_uuids)
+
+    @mock.patch.object(objects.InstanceList, 'get_by_filters')
+    def test_instance_is_added_to_an_already_collected_old_cell(
+            self, get_instances):
+        api = server_external_events_v21.ServerExternalEventsController()
+        context = nova_context.get_admin_context()
+        mappings = [
+            objects.InstanceMapping(
+                instance_uuid=uuids.first, cell_mapping=fake_cells[0],
+                old_cell_mapping=None),
+            objects.InstanceMapping(
+                instance_uuid=uuids.second, cell_mapping=fake_cells[1],
+                old_cell_mapping=fake_cells[0])]
+        queried_uuids = {}
+
+        def get_by_filters(context, filters, expected_attrs):
+            queried_uuids[context.cell_uuid] = filters['uuid']
+            return objects.InstanceList(objects=[])
+
+        get_instances.side_effect = get_by_filters
+        api._get_instances_all_cells(
+            context, [uuids.first, uuids.second], mappings)
+
+        self.assertEqual(2, get_instances.call_count)
+        self.assertEqual({uuids.cell1: [uuids.first, uuids.second],
+                          uuids.cell2: [uuids.second]}, queried_uuids)
 
 
 @mock.patch('nova.objects.InstanceMappingList.get_by_instance_uuids',

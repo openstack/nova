@@ -53,6 +53,24 @@ class ServerExternalEventsController(wsgi.Controller):
             instance_uuids_by_cell.setdefault(im.cell_mapping.uuid, list())
             instance_uuids_by_cell[im.cell_mapping.uuid].append(
                 im.instance_uuid)
+            # During a cross-cell move, old_cell_mapping points to the
+            # source cell where the non-hidden instance lives.
+            # We need to return the non-hidden instance as that is the
+            # authoritative copy. The objects.InstanceList.get_by_filters
+            # below only returns non-hidden objects by default.
+            # The actual event routing does not depend on the cell
+            # targeted context in the returned instance object. The
+            # connected migration object's source_compute and dest_compute
+            # fields are used to find the hosts to send the events to.
+            # The cells are deduced by querying the HostMapping from the
+            # API DB for those hosts.
+            if im.old_cell_mapping is not None:
+                if im.old_cell_mapping.uuid not in cells:
+                    cells[im.old_cell_mapping.uuid] = im.old_cell_mapping
+                instance_uuids_by_cell.setdefault(
+                    im.old_cell_mapping.uuid, list())
+                instance_uuids_by_cell[im.old_cell_mapping.uuid].append(
+                    im.instance_uuid)
 
         instances = {}
         for cell_uuid, cell in cells.items():
