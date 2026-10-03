@@ -31,8 +31,8 @@ The v2.1 API framework is under ``nova/api`` and each API is implemented in
     approved first.
     See `here <https://opendev.org/openstack/nova-specs>`_ for the appropriate
     repository.
-    For guidance on the design of the API please refer to the `OpenStack API WG
-    <https://wiki.openstack.org/wiki/API_Working_Group>`_
+    For guidance on the design of the API please refer to the `OpenStack API SIG
+    <https://specs.openstack.org/openstack/api-sig/>`_
 
 
 Basic API Controller

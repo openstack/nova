@@ -23,17 +23,17 @@ New PTL
 
   * https://github.com/openstack-infra/irc-meetings/blob/master/meetings/nova-team-meeting.yaml
 
-* Update the team wiki
+* Update the team links and contact information
 
-  * https://wiki.openstack.org/wiki/Nova#People
+  * https://etherpad.opendev.org/p/nova
+
+  * https://governance.openstack.org/tc/reference/projects/nova.html
 
 * Get acquainted with the release schedule
 
   * Example: https://releases.openstack.org/antelope/schedule.html
 
-   * Also, note that we usually create a specific wiki page for each cycle like
-     https://wiki.openstack.org/wiki/Nova/2023.1_Release_Schedule but it's
-     preferred to use the main release schedule above.
+  * Include Nova-specific deadlines in the main release schedule above.
 
 Project Team Gathering
 ----------------------
@@ -220,14 +220,14 @@ A few weeks before RC
 RC
 --
 
-* Do steps described on the release checklist wiki:
+* Follow the OpenStack release candidate process:
 
-  * https://wiki.openstack.org/wiki/Nova/ReleaseChecklist
+  * https://docs.openstack.org/project-team-guide/release-management.html#release-candidate-period-release-3
 
 * If we want to drop backward-compat RPC code, we have to do a major RPC
   version bump and coordinate it just before the major release:
 
-  * https://wiki.openstack.org/wiki/RpcMajorVersionUpdates
+  * See :doc:`/admin/upgrades` for upgrade compatibility requirements.
 
   * Example: https://review.opendev.org/541035
 
@@ -267,9 +267,9 @@ Immediately after RC
 
 * Look for bot proposed changes to reno and stable/<cycle>
 
-* Follow the post-release checklist
+* Follow the OpenStack release process and complete the Nova tasks below
 
-  * https://wiki.openstack.org/wiki/Nova/ReleaseChecklist
+  * https://releases.openstack.org/reference/process.html
 
   * Drop old RPC compat code (if there was a RPC major version bump and if
     agreed on at the PTG)
@@ -309,9 +309,9 @@ Immediately after RC
 
   * Also delete template file ``doc/source/specs/<release>/template.rst``
 
-* Create new release wiki:
+* Create the release status etherpad:
 
-  * Example: https://wiki.openstack.org/wiki/Nova/2023.1_Release_Schedule
+  * Example: https://etherpad.opendev.org/p/nova-2027.1-status
 
 * Update the contributor guide for the new cycle
 

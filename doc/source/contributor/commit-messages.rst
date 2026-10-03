@@ -9,10 +9,9 @@ the change is needed, be readable in email, and preserve the footers required by
 OpenStack tooling.
 
 For general OpenStack guidance, see the `OpenStack contributor guide commit
-message documentation`__ and the `OpenStack Git commit message wiki`__.
+message documentation`__.
 
 .. __: https://docs.openstack.org/contributors/common/git.html#commit-messages
-.. __: https://wiki.openstack.org/wiki/GitCommitMessages
 
 Message style
 =============

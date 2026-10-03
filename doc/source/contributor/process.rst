@@ -36,12 +36,14 @@ If you are new to Nova, please read this first: :ref:`getting_involved`.
 Dates overview
 ==============
 
-For 2026.2 Hibiscus, please see:
-https://wiki.openstack.org/wiki/Nova/2026.2_Release_Schedule
+Use the schedule for your target release, replacing ``<release-name>``
+with the lowercase release name::
 
-.. note:: Throughout this document any link which references the name of a
-          release cycle in the link can usually be changed to the name of the
-          current cycle to get up to date information.
+    https://releases.openstack.org/<release-name>/schedule.html
+
+For example, for 2027.1 Indri:
+
+https://releases.openstack.org/indri/schedule.html
 
 Feature Freeze
 ~~~~~~~~~~~~~~
@@ -102,9 +104,16 @@ Why we have a Spec Freeze:
 
 By the freeze date, we expect all blueprints that will be approved for the
 cycle to be listed on launchpad and all relevant specs to be merged.
-For 2026.2 Hibiscus, blueprints can be found at
-https://blueprints.launchpad.net/nova/2026.2 and specs at
-https://specs.openstack.org/openstack/nova-specs/specs/2026.2/index.html
+Blueprints and specs for your target release can be found at the following
+URLs, replacing ``<release-number>`` with the release number::
+
+    https://blueprints.launchpad.net/nova/<release-number>
+    https://specs.openstack.org/openstack/nova-specs/specs/<release-number>/index.html
+
+For example, for 2027.1 Indri:
+
+* `Blueprints <https://blueprints.launchpad.net/nova/2027.1>`_
+* `Specs <https://specs.openstack.org/openstack/nova-specs/specs/2027.1/index.html>`_
 
 Starting with Liberty, we are keeping a backlog open for submission at all
 times.
@@ -123,7 +132,7 @@ at the weekly Nova meeting, by adding the spec or blueprint to discuss
 in the appropriate place in the meeting agenda here (ideally make
 yourself available to discuss the blueprint, or alternatively make your
 case on the ML before the meeting):
-https://wiki.openstack.org/wiki/Meetings/Nova#Agenda_for_next_meeting
+https://etherpad.opendev.org/p/nova-meetings
 
 String Freeze
 ~~~~~~~~~~~~~
@@ -193,7 +202,7 @@ So you need your blueprint approved? Here is how:
 
 -  if you don't need a spec, please add a link to your blueprint to the
    agenda for the next nova meeting:
-   https://wiki.openstack.org/wiki/Meetings/Nova
+   https://etherpad.opendev.org/p/nova-meetings
 
    -  be sure your blueprint description has enough context for the
       review in that meeting.
@@ -273,7 +282,7 @@ entirely. A few tips:
    can try to ask their colleagues if they're on holiday (or simply
    wait). Finally, you can ask for mediation in the Nova meeting by
    adding it to the agenda
-   (https://wiki.openstack.org/wiki/Meetings/Nova). This is also what
+   (https://etherpad.opendev.org/p/nova-meetings). This is also what
    you should do if you are unable to negotiate a resolution to an
    issue.
 
@@ -309,8 +318,8 @@ It helps to apply correct tracking information.
    someone else find your fix.
 -  Make sure the bug has the correct `priority`_ and `tag`_ set.
 
-.. _priority: https://wiki.openstack.org/wiki/BugTriage#Task_2:_Prioritize_confirmed_bugs_.28bug_supervisors.29
-.. _tag: https://wiki.openstack.org/wiki/Nova/BugTriage#Tags
+.. _priority: https://docs.openstack.org/project-team-guide/bugs.html#importance
+.. _tag: https://bugs.launchpad.net/nova/+bugs
 
 Features
 ^^^^^^^^
@@ -366,7 +375,8 @@ Our mission is to have:
 We have to work out how to keep communication open in all areas. We need
 to be welcoming and mentor new people, and make it easy for them to
 pickup the knowledge they need to get involved with OpenStack. For more
-info on Open, please see: https://wiki.openstack.org/wiki/Open
+info on Open, please see:
+https://governance.openstack.org/tc/reference/opens.html
 
 Interoperable API, supporting a vibrant ecosystem
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
