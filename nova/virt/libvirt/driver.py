@@ -6275,7 +6275,7 @@ class LibvirtDriver(driver.ComputeDriver):
                         block_device.prepend_dev(diskswap.target_dev))
 
             config_name = 'disk.config'
-            if rescue and disk_mapping['disk.rescue'] == disk_mapping['root']:
+            if rescue and 'disk.config.rescue' in disk_mapping:
                 config_name = 'disk.config.rescue'
 
             if config_name in disk_mapping:

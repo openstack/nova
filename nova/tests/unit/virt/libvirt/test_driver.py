@@ -28280,10 +28280,10 @@ class LibvirtDriverTestCase(test.NoDBTestCase, TraitsComparisonMixin):
         self.assertEqual(['disk.rescue', 'kernel.rescue', 'ramdisk.rescue'],
                          sorted(backend.created_disks.keys()))
 
-        # Assert that the original disks are presented first with the rescue
-        # disk attached as the final device in the domain.
+        # Assert that the original disks are presented first, followed by the
+        # regenerated disk.config.rescue, with the rescue disk last.
         expected_disk_paths = [backend.disks[name].path for name
-                               in ('disk', 'disk.eph0', 'disk.config',
+                               in ('disk', 'disk.eph0', 'disk.config.rescue',
                                    'disk.rescue')]
         disk_paths = domain.xpath('devices/disk/source/@file')
         self.assertEqual(expected_disk_paths, disk_paths)
@@ -28336,11 +28336,11 @@ class LibvirtDriverTestCase(test.NoDBTestCase, TraitsComparisonMixin):
         self.assertEqual(['disk.rescue', 'kernel.rescue', 'ramdisk.rescue'],
                          sorted(backend.created_disks.keys()))
 
-        # Assert that the original disks are presented first with the rescue
-        # disk attached as the final device in the domain.
+        # Assert that the original disks are presented first, followed by the
+        # regenerated disk.config.rescue, with the rescue disk last.
         expected_disk_paths = [
             backend.disks['disk'].path, backend.disks['disk.eph0'].path,
-            backend.disks['disk.config'].path, '/dev/sdb',
+            backend.disks['disk.config.rescue'].path, '/dev/sdb',
             backend.disks['disk.rescue'].path]
         query = 'devices/disk/source/@*[name()="file" or name()="dev"]'
         disk_paths = domain.xpath(query)
@@ -28481,9 +28481,9 @@ class LibvirtDriverTestCase(test.NoDBTestCase, TraitsComparisonMixin):
         self.assertEqual(['disk.rescue', 'kernel.rescue', 'ramdisk.rescue'],
                          sorted(backend.created_disks.keys()))
 
-        # Assert that the original disks are presented first with the rescue
-        # disk attached as the final device in the domain.
-        expected_disk_paths = [backend.disks['disk.config'].path,
+        # Assert that the regenerated disk.config.rescue, not disk.config, is
+        # attached ahead of the volume and rescue disk.
+        expected_disk_paths = [backend.disks['disk.config.rescue'].path,
             '/dev/sdb', backend.disks['disk.rescue'].path]
         query = 'devices/disk/source/@*[name()="file" or name()="dev"]'
         disk_paths = domain.xpath(query)
@@ -28493,6 +28493,154 @@ class LibvirtDriverTestCase(test.NoDBTestCase, TraitsComparisonMixin):
         disk_path = backend.disks['disk.rescue'].path
         query = "devices/disk[source/@file = '%s']/boot/@order" % disk_path
         self.assertEqual('1', domain.xpath(query)[0])
+
+    @mock.patch('nova.virt.configdrive.ConfigDriveBuilder._make_iso9660')
+    def test_rescue_stable_device_bfv_with_config_drive(self, mock_mkisofs):
+        """Regression test for bug #1597669's BFV/stable-rescue equivalent:
+        disk.config.rescue was created but never attached, so the injected
+        rescue password never reached the guest.
+        """
+        instance = self._create_instance({'config_drive': str(True)})
+
+        # Set ephemeral_gb to 0 to avoid any disk.local disks for being used
+        instance.ephemeral_gb = 0
+        inst_image_meta_dict = {'id': uuids.image_id, 'name': 'fake'}
+        rescue_image_meta_dict = {
+            'id': uuids.rescue_image_id,
+            'name': 'rescue',
+            'properties': {'hw_rescue_device': 'disk',
+                           'hw_rescue_bus': 'virtio'}}
+        conn_info = {
+            'driver_volume_type': 'iscsi',
+            'data': {'device_path': '/dev/sdb'}}
+        bdm = objects.BlockDeviceMapping(
+            self.context,
+            **fake_block_device.FakeDbBlockDeviceDict({
+                   'id': 1,
+                   'source_type': 'volume',
+                   'destination_type': 'volume',
+                   'device_name': '/dev/vda',
+                   'boot_index': 0}))
+        bdms = driver_block_device.convert_volumes([bdm])
+        block_device_info = {'root_device_name': '/dev/vda',
+                             'ephemerals': [],
+                             'swap': None,
+                             'block_device_mapping': bdms}
+        bdm = block_device_info['block_device_mapping'][0]
+        bdm['connection_info'] = conn_info
+
+        backend, domain = self._test_rescue(
+            instance,
+            image_meta_dict=rescue_image_meta_dict,
+            instance_image_meta_dict=inst_image_meta_dict,
+            block_device_info=block_device_info,
+            exists=lambda name: name != 'disk.config.rescue')
+
+        # A new disk.config.rescue was created and imported, not reused from
+        # the original disk.config.
+        self.assertIn('disk.config.rescue', backend.created_disks)
+        self.assertTrue(backend.disks['disk.config.rescue'].import_file.called)
+
+        expected_disk_paths = [backend.disks['disk.config.rescue'].path,
+            '/dev/sdb', backend.disks['disk.rescue'].path]
+        query = 'devices/disk/source/@*[name()="file" or name()="dev"]'
+        disk_paths = domain.xpath(query)
+        self.assertEqual(expected_disk_paths, disk_paths)
+
+    @mock.patch('nova.virt.configdrive.ConfigDriveBuilder._make_iso9660')
+    def test_rescue_stable_device_force_config_drive(self, mock_mkisofs):
+        """Assert disk.config.rescue is regenerated and attached when the
+        config drive is enforced by [DEFAULT]force_config_drive rather than
+        requested through the API.
+        """
+        self.flags(force_config_drive=True)
+        instance = self._create_instance({'config_drive': None})
+        inst_image_meta_dict = {'id': uuids.image_id, 'name': 'fake'}
+        rescue_image_meta_dict = {'id': uuids.rescue_image_id,
+                                  'name': 'rescue',
+                                  'properties': {'hw_rescue_device': 'disk',
+                                                 'hw_rescue_bus': 'virtio'}}
+        block_device_info = {'root_device_name': '/dev/vda',
+                             'ephemerals': [
+                                {'guest_format': None,
+                                 'disk_bus': 'virtio',
+                                 'device_name': '/dev/vdb',
+                                 'size': 20,
+                                 'device_type': 'disk'}],
+                             'swap': None,
+                             'block_device_mapping': None}
+
+        backend, domain = self._test_rescue(
+            instance,
+            image_meta_dict=rescue_image_meta_dict,
+            instance_image_meta_dict=inst_image_meta_dict,
+            block_device_info=block_device_info,
+            exists=lambda name: name != 'disk.config.rescue')
+
+        # A new disk.config.rescue was created and imported, not reused from
+        # the original disk.config.
+        self.assertIn('disk.config.rescue', backend.created_disks)
+        self.assertTrue(backend.disks['disk.config.rescue'].import_file.called)
+
+        expected_disk_paths = [backend.disks[name].path for name
+                               in ('disk', 'disk.eph0', 'disk.config.rescue',
+                                   'disk.rescue')]
+        disk_paths = domain.xpath('devices/disk/source/@file')
+        self.assertEqual(expected_disk_paths, disk_paths)
+
+    @mock.patch('nova.virt.configdrive.ConfigDriveBuilder._make_iso9660')
+    def test_rescue_stable_device_bfv_force_config_drive(self, mock_mkisofs):
+        """Assert disk.config.rescue is regenerated and attached when rescuing
+        a BFV instance whose config drive is enforced by
+        [DEFAULT]force_config_drive rather than requested through the API.
+        """
+        self.flags(force_config_drive=True)
+        instance = self._create_instance({'config_drive': None})
+
+        # Set ephemeral_gb to 0 to avoid any disk.local disks for being used
+        instance.ephemeral_gb = 0
+        inst_image_meta_dict = {'id': uuids.image_id, 'name': 'fake'}
+        rescue_image_meta_dict = {
+            'id': uuids.rescue_image_id,
+            'name': 'rescue',
+            'properties': {'hw_rescue_device': 'disk',
+                           'hw_rescue_bus': 'virtio'}}
+        conn_info = {
+            'driver_volume_type': 'iscsi',
+            'data': {'device_path': '/dev/sdb'}}
+        bdm = objects.BlockDeviceMapping(
+            self.context,
+            **fake_block_device.FakeDbBlockDeviceDict({
+                   'id': 1,
+                   'source_type': 'volume',
+                   'destination_type': 'volume',
+                   'device_name': '/dev/vda',
+                   'boot_index': 0}))
+        bdms = driver_block_device.convert_volumes([bdm])
+        block_device_info = {'root_device_name': '/dev/vda',
+                             'ephemerals': [],
+                             'swap': None,
+                             'block_device_mapping': bdms}
+        bdm = block_device_info['block_device_mapping'][0]
+        bdm['connection_info'] = conn_info
+
+        backend, domain = self._test_rescue(
+            instance,
+            image_meta_dict=rescue_image_meta_dict,
+            instance_image_meta_dict=inst_image_meta_dict,
+            block_device_info=block_device_info,
+            exists=lambda name: name != 'disk.config.rescue')
+
+        # A new disk.config.rescue was created and imported, not reused from
+        # the original disk.config.
+        self.assertIn('disk.config.rescue', backend.created_disks)
+        self.assertTrue(backend.disks['disk.config.rescue'].import_file.called)
+
+        expected_disk_paths = [backend.disks['disk.config.rescue'].path,
+            '/dev/sdb', backend.disks['disk.rescue'].path]
+        query = 'devices/disk/source/@*[name()="file" or name()="dev"]'
+        disk_paths = domain.xpath(query)
+        self.assertEqual(expected_disk_paths, disk_paths)
 
     @mock.patch.object(libvirt_utils, 'get_instance_path')
     @mock.patch.object(libvirt_utils, 'load_file')

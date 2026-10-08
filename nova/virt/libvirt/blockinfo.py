@@ -690,6 +690,13 @@ def _get_stable_device_rescue_mapping(virt_type, instance, disk_bus, cdrom_bus,
     mapping = _get_disk_mapping(
         virt_type, instance, disk_bus, cdrom_bus, image_meta,
         block_device_info)
+
+    # _create_configdrive regenerates the config drive (with the injected
+    # rescue password) as disk.config.rescue, so attach that instead of the
+    # original disk.config.
+    if 'disk.config' in mapping:
+        mapping['disk.config.rescue'] = mapping.pop('disk.config')
+
     rescue_device = get_rescue_device(rescue_image_meta)
     rescue_bus = get_rescue_bus(instance, virt_type, rescue_image_meta,
                                 rescue_device)
