@@ -277,7 +277,7 @@ class ServiceTestCase(test.NoDBTestCase):
     @mock.patch('nova.servicegroup.API')
     @mock.patch('nova.objects.service.Service.get_by_host_and_binary')
     @mock.patch.object(rpc, 'get_server')
-    def test_service_stop_calls_manager_graceful_shutdown_before_rpc_wait(
+    def test_service_stop_calls_manager_graceful_shutdown_after_rpc_wait(
             self, mock_rpc, mock_svc_get_by_host_and_binary, mock_API):
         serv = service.Service(self.host,
                                self.binary,
@@ -303,7 +303,7 @@ class ServiceTestCase(test.NoDBTestCase):
                 side_effect=_graceful_shutdown):
             serv.stop()
 
-        self.assertEqual(['stop', 'graceful_shutdown', 'wait'], call_order)
+        self.assertEqual(['stop', 'wait', 'graceful_shutdown'], call_order)
 
     @mock.patch('nova.servicegroup.API')
     @mock.patch('nova.objects.service.Service.get_by_host_and_binary')
