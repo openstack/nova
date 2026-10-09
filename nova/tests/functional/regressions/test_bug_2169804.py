@@ -16,19 +16,18 @@ import fixtures
 from oslo_messaging.rpc import dispatcher as rpc_dispatcher
 
 from nova.tests.functional import integrated_helpers
-from nova import thread_pool_factory
 
 
 class TestSchedulerShutdownWithConsumedMessage(
         integrated_helpers.ProviderUsageBaseTestCase):
     """Regression test for bug https://bugs.launchpad.net/nova/+bug/2169804
 
-    During graceful shutdown the manager shutdown can happen before
-    rpcserver.wait() has processed the messages the RPC server already
-    consumed. If RPC thread executor is slow and pick message late and manager
-    can see no in-progress task left and it shutdown its all executors. When
-    rpcserver.wait() finally dispatches it to the manager, it fails because
-    the executors are already shutdown.
+    During graceful shutdown the manager shutdown could happen before
+    rpcserver.wait() had processed the messages the RPC server already
+    consumed. If RPC thread executor is slow and pick message late, manager
+    could see no in-progress task left and shutdown all its executors. When
+    rpcserver.wait() finally dispatched it to the manager, it failed because
+    the executors were already shutdown.
     """
 
     compute_driver = 'fake.SmallFakeDriver'
@@ -41,39 +40,66 @@ class TestSchedulerShutdownWithConsumedMessage(
     def _slow_dispatch(self, method):
         rpc_received = threading.Event()
         rpc_proceed = threading.Event()
+        rpc_dispatched = threading.Event()
         self.addCleanup(rpc_proceed.set)
         real_dispatch = rpc_dispatcher.RPCDispatcher.dispatch
 
         def hold_dispatch(dispatcher, incoming):
-            if incoming.message.get('method') == method:
-                rpc_received.set()
-                rpc_proceed.wait(timeout=60)
-            return real_dispatch(dispatcher, incoming)
+            if incoming.message.get('method') != method:
+                return real_dispatch(dispatcher, incoming)
+            rpc_received.set()
+            rpc_proceed.wait(timeout=60)
+            try:
+                return real_dispatch(dispatcher, incoming)
+            finally:
+                rpc_dispatched.set()
 
         self.useFixture(fixtures.MonkeyPatch(
             'oslo_messaging.rpc.dispatcher.RPCDispatcher.dispatch',
             hold_dispatch))
-        return rpc_received, rpc_proceed
+        return rpc_received, rpc_proceed, rpc_dispatched
 
-    def _track_executors_shutdown(self):
+    def _track_executors_shutdown(self, rpc_dispatched):
         executors_shutdown = threading.Event()
+        dispatched_before_shutdown = []
 
+        # NOTE: The real shutdown_all_executors() would shut down the
+        # process-wide executors the conductor and compute services of this
+        # test still need to build the server.
         def shutdown_all_executors():
-            thread_pool_factory.FACTORY.shutdown_all()
+            dispatched_before_shutdown.append(rpc_dispatched.is_set())
             executors_shutdown.set()
 
         self.useFixture(fixtures.MonkeyPatch(
             'nova.thread_pool_factory.shutdown_all_executors',
             shutdown_all_executors))
-        # FACTORY is process-wide so do not leave it marked as shutdown for
-        # the other tests.
-        self.addCleanup(
-            setattr, thread_pool_factory.FACTORY, '_shutdown', False)
-        return executors_shutdown
+        return executors_shutdown, dispatched_before_shutdown
 
-    def test_consumed_message_fails_after_executors_shutdown(self):
-        rpc_received, rpc_proceed = self._slow_dispatch('select_destinations')
-        executors_shutdown = self._track_executors_shutdown()
+    def test_consumed_message_dispatched_before_executors_shutdown(self):
+        rpc_received, rpc_proceed, rpc_dispatched = self._slow_dispatch(
+            'select_destinations')
+        executors_shutdown, dispatched_before_shutdown = (
+            self._track_executors_shutdown(rpc_dispatched))
+        graceful_shutdown_started = threading.Event()
+        real_graceful_shutdown = (
+            self.scheduler_service.manager.graceful_shutdown)
+
+        def graceful_shutdown(timeout):
+            graceful_shutdown_started.set()
+            return real_graceful_shutdown(timeout)
+
+        self.useFixture(fixtures.MockPatchObject(
+            self.scheduler_service.manager, 'graceful_shutdown',
+            graceful_shutdown))
+        rpc_wait_started = threading.Event()
+        rpcserver = self.scheduler_service.rpcserver
+        real_wait = rpcserver.wait
+
+        def wait():
+            rpc_wait_started.set()
+            return real_wait()
+
+        self.useFixture(fixtures.MockPatchObject(rpcserver, 'wait', wait))
 
         server = self._create_server(
             networks='none', expected_state='BUILD')
@@ -88,30 +114,23 @@ class TestSchedulerShutdownWithConsumedMessage(
         stop_thread.start()
         self.addCleanup(stop_thread.join, 60)
 
-        # The RPC server did not yet sent message to manager. manager see
-        # no in-progress task and graceful_shutdown() does not wait for it and
-        # shuts down the executors.
-        self.assertEqual(
-            {}, self.scheduler_service.manager._in_progress_tasks)
-
+        # rpcserver.wait() blocks on the consumed message so neither the
+        # manager graceful shutdown nor the executors shutdown can start.
         self.assertTrue(
-            executors_shutdown.wait(timeout=30),
-            'Timed out waiting for the executors to be shutdown')
+            rpc_wait_started.wait(timeout=30),
+            'Timed out waiting for the RPC server to be stopped')
+        self.assertFalse(graceful_shutdown_started.is_set())
+        self.assertFalse(executors_shutdown.is_set())
 
-        # After manager graceful_shutdown is completed, rpcserver.wait() now
-        # dispatches the consumed message to the manager.
         rpc_proceed.set()
         stop_thread.join(timeout=60)
         self.assertFalse(
             stop_thread.is_alive(), 'Scheduler service did not stop')
-        # FACTORY is process-wide so do not leave it marked as shutdown for
-        # the other tests.
-        thread_pool_factory.FACTORY._shutdown = False
 
-        # This is bug 2169804. select_destinations fails because the executors
-        # are shutdown and server goes to ERROR.
-        server = self._wait_for_state_change(server, 'ERROR')
-        self.assertIn(
+        self.assertTrue(graceful_shutdown_started.is_set())
+        self.assertEqual([True], dispatched_before_shutdown)
+        self._wait_for_state_change(server, 'ACTIVE')
+        self.assertNotIn(
             'Cannot create the cell_worker thread pool executor because '
             'shutdown has been started.',
             self.stdlog.logger.output)

@@ -1,0 +1,10 @@
+---
+fixes:
+  - |
+    Restarting ``nova-scheduler``, ``nova-conductor`` or ``nova-compute`` no
+    longer fails the requests their RPC server had already consumed when the
+    graceful shutdown started. This could happen when the RPC server was slow
+    to dispatch a request to the service manager and the manager shut down
+    before that. The manager now waits until the RPC server has dispatched
+    all requests and then proceeds.
+    See `bug 2169804 <https://bugs.launchpad.net/nova/+bug/2169804>`_.

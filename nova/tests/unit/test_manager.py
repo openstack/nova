@@ -247,7 +247,8 @@ class ManagerTaskTrackingTestCase(test.NoDBTestCase):
 
         self.assertLess(time.monotonic() - start, 5)
         self.assertIn(
-            'Graceful shutdown: no in-progress tasks.',
+            'Graceful shutdown: all in-progress tasks finished. '
+            'completed tasks: 0, failed tasks: 0',
             self.stdlog.logger.output)
 
     def test_wait_for_in_progress_tasks_waits_for_completion(self):
@@ -264,8 +265,8 @@ class ManagerTaskTrackingTestCase(test.NoDBTestCase):
             call_count['n'] += 1
             if call_count['n'] == 1:
                 # Simulate the log_interval elapsing without the task
-                # finishing, so the "still waiting" message is also
-                # exercised below, then loop back for a real wait.
+                # finishing, so the waiting message is logged again, then
+                # loop back for a real wait.
                 return
             entered_wait.set()
             return orig_wait(*args, **kwargs)
@@ -284,14 +285,9 @@ class ManagerTaskTrackingTestCase(test.NoDBTestCase):
                 'start waiting')
             self.assertTrue(wait_thread.is_alive())
             self.assertIn(key, self.manager._in_progress_tasks)
-            self.assertIn(
-                'Graceful shutdown initiated with 1 in-progress tasks: '
-                'task-a(instance=instance-1, request_id=req-1',
-                self.stdlog.logger.output)
-            self.assertIn(
-                'Graceful shutdown still waiting for 1 in progress tasks: '
-                'task-a(instance=instance-1, request_id=req-1',
-                self.stdlog.logger.output)
+            self.assertEqual(2, self.stdlog.logger.output.count(
+                'Graceful shutdown waiting for 1 in progress tasks: '
+                'task-a(instance=instance-1, request_id=req-1'))
 
             # This will complete the _wait_for_in_progress_tasks
             self.manager._record_task_end(key)
@@ -329,7 +325,7 @@ class ManagerTaskTrackingTestCase(test.NoDBTestCase):
         self.assertEqual(1, len(self.manager._failed_tasks))
 
         self.assertIn(
-            'Graceful shutdown initiated with 2 in-progress tasks: ',
+            'Graceful shutdown waiting for 2 in progress tasks: ',
             self.stdlog.logger.output)
         self.assertIn(
             'Graceful shutdown: task completed: task-a '
