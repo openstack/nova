@@ -74,6 +74,13 @@ class ZVMDriver(driver.ComputeDriver):
         self._hypervisor = hypervisor.Hypervisor(
             CONF.zvm.cloud_connector_url, ca_file=CONF.zvm.ca_file)
 
+        LOG.debug(
+            'The zVM compute driver is deprecated and may be removed in a '
+            'future release due to no test coverage and no clear maintainers '
+            'in the community. If you are using the driver in production '
+            'please reach out to the community on the openstack-discuss '
+            'mailing list or IRC.'
+        )
         LOG.info("The zVM compute driver has been initialized.")
 
     @staticmethod
