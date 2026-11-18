@@ -400,6 +400,12 @@ class DriverVolumeBlockDevice(DriverBlockDevice):
         mp = self['mount_device']
         volume_id = self.volume_id
 
+        if not connection_info:
+            LOG.debug('No connection info for volume %(volume_id)s, '
+                      'skipping driver detach', {'volume_id': volume_id},
+                      instance=instance)
+            return
+
         LOG.info('Attempting to driver detach volume %(volume_id)s from '
                  'mountpoint %(mp)s', {'volume_id': volume_id, 'mp': mp},
                  instance=instance)
