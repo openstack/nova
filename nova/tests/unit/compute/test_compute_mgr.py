@@ -5811,6 +5811,7 @@ class ComputeManagerUnitTestCase(test.NoDBTestCase,
                 self.context, uuids.volume_id, instance.uuid)
             mock_vol_api.attachment_delete.assert_called_once_with(
                 self.context, uuids.old_attachment_id)
+            self.assertIsNone(root_bdm.connection_info)
             mock_vol_api.reimage_volume.assert_called_once_with(
                 self.context, uuids.volume_id, uuids.image_id,
                 reimage_reserved=True)
@@ -5864,8 +5865,18 @@ class ComputeManagerUnitTestCase(test.NoDBTestCase,
                 self.context, uuids.volume_id, instance.uuid)
             mock_vol_api.attachment_delete.assert_called_once_with(
                 self.context, uuids.old_attachment_id)
+            self.assertIsNone(root_bdm.connection_info)
             mock_get_img.assert_called_once_with(
                 self.context, uuids.image_id)
+
+    @mock.patch.object(fake_driver.SmallFakeDriver, 'detach_volume')
+    def test__detach_root_volume_no_connection_info(self, mock_detach):
+        root_bdm = mock.MagicMock(
+            volume_id=uuids.volume_id, connection_info=None,
+            device_name='fake_vda')
+        instance = fake_instance.fake_instance_obj(self.context)
+        self.compute._detach_root_volume(self.context, instance, root_bdm)
+        mock_detach.assert_not_called()
 
     @mock.patch.object(objects.Instance, 'save', return_value=None)
     @mock.patch.object(fake_driver.SmallFakeDriver, 'detach_volume')

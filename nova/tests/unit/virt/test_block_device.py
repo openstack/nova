@@ -309,6 +309,16 @@ class TestDriverBlockDevice(test.NoDBTestCase):
         vol_api.roll_detaching.assert_called_once_with(self.context,
                                                        driver_bdm.volume_id)
 
+    def test_driver_detach_no_connection_info(self):
+        virt = mock.MagicMock()
+        driver_bdm = self.driver_classes['volume'](self.volume_bdm)
+        driver_bdm['connection_info'] = {}
+
+        driver_bdm.driver_detach(
+            self.context, mock.sentinel.instance, self.volume_api, virt)
+
+        virt.detach_volume.assert_not_called()
+
     def test_no_device_raises(self):
         for name, cls in self.driver_classes.items():
             bdm = fake_block_device.fake_bdm_object(
