@@ -3640,6 +3640,10 @@ class ComputeManager(manager.Manager):
     def _detach_root_volume(self, context, instance, root_bdm):
         volume_id = root_bdm.volume_id
         mp = root_bdm.device_name
+        if not root_bdm.connection_info:
+            LOG.debug('No connection info for volume %s, skipping detach',
+                      volume_id, instance=instance)
+            return
         old_connection_info = jsonutils.loads(root_bdm.connection_info)
         try:
             self.driver.detach_volume(context, old_connection_info,
@@ -3679,6 +3683,7 @@ class ComputeManager(manager.Manager):
                 context, root_bdm.volume_id, instance.uuid)['id']
             self._detach_root_volume(context, instance, root_bdm)
             root_bdm.attachment_id = attachment_id
+            root_bdm.connection_info = None
             root_bdm.save()
             self.volume_api.attachment_delete(context,
                                               old_attachment_id)
@@ -4197,6 +4202,7 @@ class ComputeManager(manager.Manager):
                                         destroy_bdm=False)
                     if attachment_id:
                         bdm.attachment_id = attachment_id
+                        bdm.connection_info = None
                         bdm.save()
 
         files = self._decode_files(injected_files)
