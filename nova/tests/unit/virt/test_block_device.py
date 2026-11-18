@@ -320,6 +320,16 @@ class TestDriverBlockDevice(test.NoDBTestCase):
         vol_api.roll_detaching.assert_called_once_with(self.context,
                                                        driver_bdm.volume_id)
 
+    def test_driver_detach_no_connection_info(self):
+        virt = mock.MagicMock()
+        driver_bdm = self.driver_classes['volume'](self.volume_bdm)
+        driver_bdm['connection_info'] = {}
+
+        driver_bdm.driver_detach(
+            self.context, mock.sentinel.instance, self.volume_api, virt)
+
+        virt.detach_volume.assert_not_called()
+
     def test_driver_detach_volume_api_raises_exception(self):
         """Test volume API rollback of detach when an exception raised
 

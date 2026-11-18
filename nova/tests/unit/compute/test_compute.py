@@ -887,9 +887,10 @@ class ComputeVolumeTestCase(BaseTestCase):
         mock_elevate.return_value = self.context
         # Test that detach volume update the volume usage cache table correctly
         instance = self._create_fake_instance_obj()
+        connection_info = jsonutils.dumps({'driver_volume_type': 'fake'})
         bdm = objects.BlockDeviceMapping(context=self.context,
                                          id=1, device_name='/dev/vdb',
-                                         connection_info='{}',
+                                         connection_info=connection_info,
                                          instance_uuid=instance['uuid'],
                                          source_type='volume',
                                          destination_type='volume',
@@ -900,7 +901,8 @@ class ComputeVolumeTestCase(BaseTestCase):
                                          volume_id=uuids.volume_id,
                                          attachment_id=None)
         host_volume_bdms = {'id': 1, 'device_name': '/dev/vdb',
-               'connection_info': '{}', 'instance_uuid': instance['uuid'],
+               'connection_info': connection_info,
+               'instance_uuid': instance['uuid'],
                'volume_id': uuids.volume_id}
         mock_get.return_value = bdm.obj_clone()
         mock_stats.return_value = [1, 30, 1, 20, None]
@@ -3279,6 +3281,51 @@ class ComputeTestCase(BaseTestCase,
             reimage_boot_volume=False, target_state=None)
         self.assertTrue(called['rebuild'])
         self.compute.terminate_instance(self.context, instance, [])
+
+    @mock.patch.object(block_device_obj.BlockDeviceMapping, 'save')
+    @mock.patch.object(cinder.API, 'attachment_create',
+                       return_value={'id': uuids.new_attachment_id})
+    @mock.patch('nova.compute.manager.ComputeManager._detach_volume')
+    def test_rebuild_detach_block_devices_clears_connection_info(
+            self, mock_detach, mock_attach_create, mock_save):
+        bdms = block_device_obj.block_device_make_list(self.context,
+                [fake_block_device.FakeDbBlockDeviceDict({
+                    'id': 3,
+                    'volume_id': uuids.volume_id,
+                    'instance_uuid': uuids.block_device_instance,
+                    'device_name': '/dev/vdb',
+                    'connection_info': '{"driver_volume_type": "rbd"}',
+                    'attachment_id': uuids.old_attachment_id,
+                    'source_type': 'volume',
+                    'destination_type': 'volume',
+                })])
+
+        def fake(*args, **kwargs):
+            kwargs['detach_block_devices'](self.context, bdms)
+            self.assertEqual(uuids.new_attachment_id, bdms[0].attachment_id)
+            self.assertIsNone(bdms[0].connection_info)
+            mock_save.assert_called_once_with()
+            raise test.TestingException()
+
+        self.stub_out('nova.virt.fake.FakeDriver.rebuild', fake)
+        instance = self._create_fake_instance_obj()
+        image_ref = instance['image_ref']
+        sys_metadata = db.instance_system_metadata_get(self.context,
+                        instance['uuid'])
+        self.compute.build_and_run_instance(self.context, instance, {}, {}, {},
+                                            [], block_device_mapping=[])
+        db.instance_update(self.context, instance['uuid'],
+                           {"task_state": task_states.REBUILDING})
+        self.assertRaises(
+            test.TestingException, self.compute.rebuild_instance,
+            self.context, instance, image_ref, image_ref, injected_files=[],
+            new_pass="new_password", orig_sys_metadata=sys_metadata,
+            bdms=bdms, recreate=False, preserve_ephemeral=False,
+            migration=None, scheduled_node=None, limits={},
+            on_shared_storage=False, request_spec=None, accel_uuids=[],
+            reimage_boot_volume=False, target_state=None)
+        mock_detach.assert_called_once_with(
+            self.context, bdms[0], mock.ANY, destroy_bdm=False)
 
     @mock.patch('nova.compute.manager.ComputeManager._detach_volume')
     def test_rebuild_driver_with_volumes(self, mock_detach):
