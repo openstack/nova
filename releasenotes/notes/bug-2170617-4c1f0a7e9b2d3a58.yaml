@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    `Bug #2170617 <https://bugs.launchpad.net/nova/+bug/2170617>`_:
+    Fixed stale volume ``connection_info`` remaining in the block device
+    mapping after a failed rebuild. A later hard reboot or delete could
+    connect to or disconnect from the previous target and LUN, which may
+    belong to a different volume. The ``connection_info`` is cleared when
+    the volume attachment is replaced during rebuild.
