@@ -1,0 +1,10 @@
+---
+fixes:
+  - |
+    Fixed `bug 2174972 <https://bugs.launchpad.net/nova/+bug/2174972>`_
+    where, with the libvirt driver, an instance was left in ``ERROR`` and
+    its migration in ``error`` after a live migration that failed once it
+    had started, or that was aborted, even though the migration had been
+    rolled back and the instance was still running on the source host. The
+    instance now stays ``ACTIVE`` and the migration ends as ``failed``
+    or ``cancelled``.

@@ -14971,14 +14971,13 @@ class LibvirtConnTestCase(test.NoDBTestCase,
 
         fake_post_method = mock.MagicMock()
         fake_recover_method = mock.MagicMock()
-        drvr._live_migration_monitor(self.context, instance,
-                                     guest, dest,
-                                     fake_post_method,
-                                     fake_recover_method,
-                                     False,
-                                     migrate_data,
-                                     migration_thread_future,
-                                     [])
+        recovered = drvr._live_migration_monitor(
+            self.context, instance, guest, dest, fake_post_method,
+            fake_recover_method, False, migrate_data,
+            migration_thread_future, [])
+        # The monitor tells its caller whether the migration has been
+        # rolled back
+        self.assertIs(fake_recover_method.called, recovered)
         if scheduled_action_executed:
             if scheduled_action == 'pause':
                 self.assertTrue(mock_pause.called)
@@ -15574,7 +15573,8 @@ class LibvirtConnTestCase(test.NoDBTestCase,
     def _test_live_migration_main(self, mock_abort, mock_copy_disk_path,
                                   mock_running, mock_guest, mock_monitor,
                                   mock_spawn, mock_conn,
-                                  mon_side_effect=None):
+                                  mon_side_effect=None, mon_recovered=False,
+                                  op_side_effect=None):
         drvr = libvirt_driver.LibvirtDriver(fake.FakeVirtAPI(), False)
         instance = objects.Instance(**self.test_instance)
 
@@ -15588,6 +15588,8 @@ class LibvirtConnTestCase(test.NoDBTestCase,
 
         mock_guest.return_value = guest
         mock_monitor.side_effect = mon_side_effect
+        mock_monitor.return_value = mon_recovered
+        mock_spawn.return_value.result.side_effect = op_side_effect
 
         def fake_post():
             pass
@@ -15595,14 +15597,22 @@ class LibvirtConnTestCase(test.NoDBTestCase,
         def fake_recover():
             pass
 
-        if mon_side_effect:
-            self.assertRaises(mon_side_effect, drvr._live_migration,
+        expected_exc = mon_side_effect
+        if not expected_exc and not mon_recovered:
+            expected_exc = op_side_effect
+
+        if expected_exc:
+            self.assertRaises(expected_exc, drvr._live_migration,
                               self.context, instance, "fakehost", fake_post,
                               fake_recover, True, migrate_data)
             mock_abort.assert_called_once_with(instance)
         else:
             drvr._live_migration(self.context, instance, "fakehost", fake_post,
                                  fake_recover, True, migrate_data)
+            mock_abort.assert_not_called()
+
+        if not mon_side_effect:
+            mock_spawn.return_value.result.assert_called_once_with()
 
         mock_copy_disk_path.assert_called_once_with(self.context, instance,
                                                     guest)
@@ -15621,6 +15631,19 @@ class LibvirtConnTestCase(test.NoDBTestCase,
 
     def test_live_migration_main_monitoring_failed(self):
         self._test_live_migration_main(mon_side_effect=Exception)
+
+    def test_live_migration_main_operation_failed(self):
+        # The operation failed and the monitor did not roll the migration
+        # back: the error is raised and the job is aborted.
+        self._test_live_migration_main(
+            op_side_effect=test.TestingException)
+
+    def test_live_migration_main_operation_failed_recovered(self):
+        # The operation failed, the monitor saw the job as failed or
+        # cancelled and rolled the migration back: the error of the
+        # operation is not raised again.
+        self._test_live_migration_main(
+            mon_recovered=True, op_side_effect=test.TestingException)
 
     @mock.patch.object(host.Host, "get_connection", new=mock.Mock())
     @mock.patch.object(thread_pool_factory, "spawn")

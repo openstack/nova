@@ -11605,6 +11605,9 @@ class LibvirtDriver(driver.ComputeDriver):
                                 disk_paths):
 
         on_migration_failure: deque[str] = deque()
+        # Whether the job ended as failed or cancelled and recover_method has
+        # been called for it
+        recovered = False
         data_gb = self._live_migration_data_gb(instance, disk_paths)
         downtime_steps = list(libvirt_migrate.downtime_steps(data_gb))
         migration = migrate_data.migration
@@ -11753,6 +11756,7 @@ class LibvirtDriver(driver.ComputeDriver):
                 libvirt_migrate.run_recover_tasks(self._host, guest, instance,
                                                   on_migration_failure)
                 recover_method(context, instance, dest, migrate_data)
+                recovered = True
                 break
             elif info.type == libvirt.VIR_DOMAIN_JOB_CANCELLED:
                 # Migration was stopped by admin
@@ -11762,6 +11766,7 @@ class LibvirtDriver(driver.ComputeDriver):
                                                   on_migration_failure)
                 recover_method(context, instance, dest, migrate_data,
                                migration_status='cancelled')
+                recovered = True
                 break
             else:
                 LOG.warning("Unexpected migration job type: %d",
@@ -11769,6 +11774,7 @@ class LibvirtDriver(driver.ComputeDriver):
 
             time.sleep(sleep_time)
         self._clear_empty_migration(instance)
+        return recovered
 
     def _clear_empty_migration(self, instance):
         try:
@@ -11825,13 +11831,24 @@ class LibvirtDriver(driver.ComputeDriver):
         try:
             LOG.debug("Starting monitoring of live migration",
                       instance=instance)
-            self._live_migration_monitor(context, instance, guest, dest,
-                                         post_method, recover_method,
-                                         block_migration, migrate_data,
-                                         future, disk_paths)
+            recovered = self._live_migration_monitor(
+                context, instance, guest, dest, post_method, recover_method,
+                block_migration, migrate_data, future, disk_paths)
             # Collect the result of the future to surface any exceptions
             # that might have been raised in _live_migration_operation()
-            future.result()
+            try:
+                future.result()
+            except Exception as ex:
+                if not recovered:
+                    raise
+                # The job ended as failed or cancelled and the monitor
+                # already called recover_method for it, the error of the
+                # operation is that same failure. Do not raise it again or
+                # the caller would put the instance, which has been rolled
+                # back and is still running on the source host, in ERROR.
+                LOG.warning("Live migration operation failed, the migration "
+                            "has been rolled back: %(ex)s", {"ex": ex},
+                            instance=instance)
         except Exception as ex:
             LOG.warning("Error monitoring migration: %(ex)s",
                         {"ex": ex}, instance=instance, exc_info=True)
