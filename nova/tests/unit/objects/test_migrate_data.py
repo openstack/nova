@@ -218,38 +218,6 @@ class TestRemoteLibvirtLiveMigrateData(test_objects._RemoteTest,
     pass
 
 
-class _TestHyperVLiveMigrateData(object):
-    def test_obj_make_compatible(self):
-        obj = migrate_data.HyperVLiveMigrateData(
-            is_shared_instance_path=True,
-            old_vol_attachment_ids={'yes': 'no'},
-            wait_for_vif_plugged=True,
-            pci_dev_map_src_dst={})
-
-        data = lambda x: x['nova_object.data']
-
-        primitive = data(obj.obj_to_primitive())
-        self.assertIn('is_shared_instance_path', primitive)
-        primitive = data(obj.obj_to_primitive(target_version='1.0'))
-        self.assertNotIn('is_shared_instance_path', primitive)
-        primitive = data(obj.obj_to_primitive(target_version='1.1'))
-        self.assertNotIn('old_vol_attachment_ids', primitive)
-        primitive = data(obj.obj_to_primitive(target_version='1.2'))
-        self.assertNotIn('wait_for_vif_plugged', primitive)
-        primitive = data(obj.obj_to_primitive(target_version='1.4'))
-        self.assertNotIn('pci_dev_map_src_dst', primitive)
-
-
-class TestHyperVLiveMigrateData(test_objects._LocalTest,
-                                _TestHyperVLiveMigrateData):
-    pass
-
-
-class TestRemoteHyperVLiveMigrateData(test_objects._RemoteTest,
-                                      _TestHyperVLiveMigrateData):
-    pass
-
-
 class _TestVMwareLiveMigrateData(object):
     def test_obj_make_compatible(self):
         obj = migrate_data.VMwareLiveMigrateData(
