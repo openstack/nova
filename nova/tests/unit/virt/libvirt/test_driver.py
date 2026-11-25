@@ -3407,6 +3407,19 @@ class LibvirtConnTestCase(test.NoDBTestCase,
             mock_get_lm_numa_info.assert_called_with(
                 claimed_numa_topology, instance.flavor, 'fake-image-meta')
 
+    def test_post_claim_migrate_data_without_numa_topology(self):
+        drvr = libvirt_driver.LibvirtDriver(fake.FakeVirtAPI(), True)
+        instance = objects.Instance(**self.test_instance)
+        migrate_data = objects.LibvirtLiveMigrateData()
+        claim = mock.Mock(claimed_numa_topology=None)
+        with mock.patch.object(
+                drvr, '_get_live_migrate_numa_info') as mock_get_numa_info:
+            result = drvr.post_claim_migrate_data(
+                self.context, instance, migrate_data, claim)
+        self.assertIs(migrate_data, result)
+        self.assertFalse(migrate_data.obj_attr_is_set('dst_numa_info'))
+        mock_get_numa_info.assert_not_called()
+
     @mock.patch.object(hardware, 'get_vcpu_pin_set', new=mock.Mock())
     def test_get_live_migrate_numa_info(self):
         drvr = libvirt_driver.LibvirtDriver(fake.FakeVirtAPI(), True)
