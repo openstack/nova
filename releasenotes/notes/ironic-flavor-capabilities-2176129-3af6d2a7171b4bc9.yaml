@@ -1,0 +1,11 @@
+---
+fixes:
+  - |
+    Flavor extra spec validation at API microversion 2.86 and later now
+    accepts custom ``capabilities:`` names instead of restricting them to
+    Nova's known host attributes. This allows Ironic deployment settings
+    such as ``capabilities:boot_mode``, ``capabilities:secure_boot``, and
+    ``capabilities:disk_label``, as well as operator-defined node capabilities.
+    Previously, these could be rejected as unknown extra specs. Custom keys
+    and values are limited to 255 characters, including the ``capabilities:``
+    prefix in the key. Existing nested host capability names remain supported.

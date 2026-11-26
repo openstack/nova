@@ -56,6 +56,49 @@ class TestValidators(test.NoDBTestCase):
             with testtools.ExpectedException(exception.ValidationError):
                 validators.validate(key, value)
 
+    def test_capabilities(self):
+        valid_specs = (
+            ('capabilities:boot_mode', 'bios'),
+            ('capabilities:boot_mode', 'uefi'),
+            ('capabilities:secure_boot', 'true'),
+            ('capabilities:disk_label', 'gpt'),
+            ('capabilities:boot_option', 'local'),
+            ('capabilities:cpu_aes', 'true'),
+            ('capabilities:pci_gpu_devices', '> 0'),
+            ('capabilities:raid_level', '1+0'),
+            ('capabilities:Custom-capability_123', '<in> value'),
+            ('capabilities:boot.mode', 'bios'),
+            # Existing host-state attributes and nested filters still work.
+            ('capabilities:vcpus', '>= 4'),
+            ('capabilities:stats:cpu_arch', 'x86_64'),
+            ('capabilities:cpu_info', 'value'),
+        )
+        for key, value in valid_specs:
+            with self.subTest(key=key, value=value):
+                validators.validate(key, value)
+
+    def test_capabilities_invalid_name(self):
+        invalid_names = (
+            'capabilities:',
+            'capabilities:boot mode',
+            'capabilities:boot/mode',
+            'capabilities:boot_mode!',
+            'capabilities:boot_mode\\n',
+            'capabilities:boot_mode:unknown',
+            'capabilities:boot_mode\n',
+        )
+        for key in invalid_names:
+            with self.subTest(key=key):
+                self.assertRaises(
+                    exception.ValidationError, validators.validate, key,
+                    'bios')
+
+    def test_capabilities_value(self):
+        key = 'capabilities:boot_mode'
+        for value in ('', 'bios\nuefi'):
+            with self.subTest(value=value):
+                validators.validate(key, value)
+
     def test_value__str(self):
         valid_specs = (
             # patterns
@@ -155,10 +198,4 @@ class IronicFlavorCapabilitiesTest(test.NoDBTestCase):
     def test_boot_mode(self):
         for boot_mode in ('bios', 'uefi'):
             with self.subTest(boot_mode=boot_mode):
-                # FIXME: Validation rejects an Ironic deployment setting.
-                exc = self.assertRaises(
-                    exception.ValidationError, validators.validate,
-                    'capabilities:boot_mode', boot_mode)
-                self.assertIn(
-                    "extra spec 'capabilities:boot_mode' does not appear to "
-                    "be a valid extra spec", str(exc))
+                validators.validate('capabilities:boot_mode', boot_mode)

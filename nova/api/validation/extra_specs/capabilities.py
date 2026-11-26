@@ -107,6 +107,29 @@ for capability in (
         ),
     ])
 
+# Nova's Ironic driver forwards arbitrary capabilities to Ironic, so the
+# host-state attributes above are not an exhaustive list of capability names.
+EXTRA_SPEC_VALIDATORS.append(
+    base.ExtraSpecValidator(
+        name='capabilities:{key}',
+        description="""\
+Additional deployment settings to forward to Ironic.
+For example, ``capabilities:boot_mode=bios`` requests a BIOS deployment.
+""",
+        parameters=[
+            {
+                'name': 'key',
+                'description': 'The capability name',
+                # The API schema limits the full key to 255 characters,
+                # including the 13-character 'capabilities:' prefix.
+                'pattern': r'[a-zA-Z0-9_.-]+',
+            },
+        ],
+        # The API schema enforces the maximum value length of 255 characters.
+        value={'type': str},
+    ),
+)
+
 
 def register():
     return EXTRA_SPEC_VALIDATORS
