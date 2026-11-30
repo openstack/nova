@@ -301,7 +301,7 @@ if [[ "$registered_limits" != "" ]]; then
 fi
 
 # Get existing legacy quota limits to use for verification.
-legacy_limits=$(openstack --os-cloud devstack quota show --compute -f value -c "Resource" -c "Limit")
+legacy_limits=$(openstack --os-cloud devstack quota show --compute -f value)
 # Requires Bash 4.
 declare -A legacy_name_limit_map
 while read name limit
