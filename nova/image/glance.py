@@ -1223,7 +1223,7 @@ class API(object):
         something, then the nova.image.download modules are used to attempt to
         do an SCP copy of the image bits from a file location to the dest_path
         and None is returned after retrying one or more download locations
-        (libvirt and Hyper-V virt drivers through nova.virt.images.fetch).
+        (libvirt driver through nova.virt.images.fetch).
 
         I think the above points to just how hacky/wacky all of this code is,
         and the reason it needs to be cleaned up and standardized across the
