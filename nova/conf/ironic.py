@@ -39,30 +39,6 @@ If using the Ironic driver following options must be set:
 
 ironic_options = [
     cfg.IntOpt(
-        'api_max_retries',
-        # TODO(raj_singh): Change this default to some sensible number
-        default=60,
-        min=0,
-        help="""
-The number of times to retry when a request conflicts.
-If set to 0, only try once, no retries.
-
-Related options:
-
-* api_retry_interval
-"""),
-    cfg.IntOpt(
-        'api_retry_interval',
-        default=2,
-        min=0,
-        help="""
-The number of seconds to wait before retrying the request.
-
-Related options:
-
-* api_max_retries
-"""),
-    cfg.IntOpt(
         'serial_console_state_timeout',
         default=10,
         min=0,
@@ -115,18 +91,39 @@ Related options:
              'If conductor_group is unset, this option is ignored.'),
 ]
 
+deprecated_ksa_opts = {
+    'status_code_retries': [
+        cfg.DeprecatedOpt('api_max_retries', group=ironic_group.name)
+    ],
+    'status_code_retry_delay': [
+        cfg.DeprecatedOpt('api_retry_interval', group=ironic_group.name)
+    ],
+}
+
+ksa_opt_defaults = {
+    'status_code_retries': 60,
+    'status_code_retry_delay': 2,
+}
+
 
 def register_opts(conf):
     conf.register_group(ironic_group)
     conf.register_opts(ironic_options, group=ironic_group)
-    confutils.register_ksa_opts(conf, ironic_group, DEFAULT_SERVICE_TYPE)
+    confutils.register_ksa_opts(
+        conf, ironic_group, DEFAULT_SERVICE_TYPE,
+        deprecated_opts=deprecated_ksa_opts)
+    for name, default in ksa_opt_defaults.items():
+        conf.set_default(name, default, group=ironic_group)
 
 
 def list_opts():
+    adapter_opts = confutils.get_ksa_adapter_opts(
+        DEFAULT_SERVICE_TYPE, deprecated_opts=deprecated_ksa_opts)
+    cfg.set_defaults(adapter_opts, **ksa_opt_defaults)
     return {ironic_group: (
         ironic_options +
         ks_loading.get_session_conf_options() +
         ks_loading.get_auth_common_conf_options() +
         ks_loading.get_auth_plugin_conf_options('v3password') +
-        confutils.get_ksa_adapter_opts(DEFAULT_SERVICE_TYPE))
+        adapter_opts)
     }

@@ -121,8 +121,8 @@ class IronicDriverTestCase(test.NoDBTestCase):
         self.ptree.new_root(mock.sentinel.nodename, mock.sentinel.nodename)
 
         # mock retries configs to avoid sleeps and make tests run quicker
-        CONF.set_default('api_max_retries', default=1, group='ironic')
-        CONF.set_default('api_retry_interval', default=0, group='ironic')
+        CONF.set_default('status_code_retries', default=1, group='ironic')
+        CONF.set_default('status_code_retry_delay', default=0, group='ironic')
 
     def test_public_api_signatures(self):
         self.assertPublicAPISignatures(driver.ComputeDriver(None), self.driver)
@@ -1345,7 +1345,7 @@ class IronicDriverTestCase(test.NoDBTestCase):
         mock_looping.assert_called_once_with(mock_wait_active,
                                              instance)
         fake_looping_call.start.assert_called_once_with(
-            interval=CONF.ironic.api_retry_interval)
+            interval=CONF.ironic.status_code_retry_delay)
         fake_looping_call.wait.assert_called_once_with()
 
     @mock.patch.object(ironic_driver.IronicDriver, '_generate_configdrive')
@@ -1951,7 +1951,7 @@ class IronicDriverTestCase(test.NoDBTestCase):
     @mock.patch.object(ironic_driver.IronicDriver,
                        '_validate_instance_and_node')
     def test__unprovision_fail_max_retries(self, mock_validate_inst):
-        CONF.set_default('api_max_retries', default=2, group='ironic')
+        CONF.set_default('status_code_retries', default=2, group='ironic')
         node = _get_cached_node(
             driver='fake', provision_state=ironic_states.ACTIVE)
         instance = fake_instance.fake_instance_obj(self.ctx, node=node.id)
@@ -2392,7 +2392,7 @@ class IronicDriverTestCase(test.NoDBTestCase):
         )
         mock_looping.assert_called_once_with(mock_wait_active, instance)
         fake_looping_call.start.assert_called_once_with(
-            interval=CONF.ironic.api_retry_interval)
+            interval=CONF.ironic.status_code_retry_delay)
         fake_looping_call.wait.assert_called_once_with()
 
     @mock.patch.object(ironic_driver.IronicDriver, '_generate_configdrive')
@@ -3529,8 +3529,8 @@ class IronicDriverConsoleTestCase(test.NoDBTestCase):
                                                         node=node_id)
 
         # mock retries configs to avoid sleeps and make tests run quicker
-        CONF.set_default('api_max_retries', default=1, group='ironic')
-        CONF.set_default('api_retry_interval', default=0, group='ironic')
+        CONF.set_default('status_code_retries', default=1, group='ironic')
+        CONF.set_default('status_code_retry_delay', default=0, group='ironic')
         CONF.set_default(
             'serial_console_state_timeout', default=1, group='ironic')
         CONF.set_default(

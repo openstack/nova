@@ -1,0 +1,16 @@
+---
+fixes:
+  - |
+    ``[ironic] status_code_retries`` now defaults to 60, and
+    ``[ironic] status_code_retry_delay`` to 2 seconds, matching the defaults
+    for ``api_max_retries`` and ``api_retry_interval``. They were previously
+    unset, which caused retriable requests to fail instead.
+    See `bug 2169776 <https://bugs.launchpad.net/nova/+bug/2169776>`__ for
+    details.
+
+deprecations:
+  - |
+    The ``[ironic] api_max_retries`` and ``[ironic] api_retry_interval``
+    options have been deprecated in favour of ``[ironic] status_code_retries``
+    and ``[ironic] status_code_retry_delay``, respectively. Temporary aliases
+    are provided for backwards compatibility.

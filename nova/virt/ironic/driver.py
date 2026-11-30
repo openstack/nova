@@ -1280,7 +1280,7 @@ class IronicDriver(virt_driver.ComputeDriver):
         timer = loopingcall.FixedIntervalLoopingCall(self._wait_for_active,
                                                      instance)
         try:
-            timer.start(interval=CONF.ironic.api_retry_interval).wait()
+            timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
             LOG.info('Successfully provisioned Ironic node %s',
                      node.id, instance=instance)
         except Exception:
@@ -1328,7 +1328,7 @@ class IronicDriver(virt_driver.ComputeDriver):
                           instance=instance)
                 raise loopingcall.LoopingCallDone()
 
-            if data['tries'] >= CONF.ironic.api_max_retries + 1:
+            if data['tries'] >= CONF.ironic.status_code_retries + 1:
                 msg = (_("Error destroying the instance on node %(node)s. "
                          "Provision state still '%(state)s'.")
                        % {'state': node.provision_state,
@@ -1342,7 +1342,7 @@ class IronicDriver(virt_driver.ComputeDriver):
 
         # wait for the state transition to finish
         timer = loopingcall.FixedIntervalLoopingCall(_wait_for_provision_state)
-        timer.start(interval=CONF.ironic.api_retry_interval).wait()
+        timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
 
         # NOTE(vdrok): synchronize this function so that get_available_resource
         # has up-to-date view of node_cache.
@@ -1448,7 +1448,7 @@ class IronicDriver(virt_driver.ComputeDriver):
 
         timer = loopingcall.FixedIntervalLoopingCall(
                     self._wait_for_power_state, instance, 'reboot')
-        timer.start(interval=CONF.ironic.api_retry_interval).wait()
+        timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
         LOG.info('Successfully rebooted(type %(type)s) Ironic node %(node)s',
                  {'type': ('HARD' if hard else 'SOFT'),
                   'node': node.id},
@@ -1482,7 +1482,8 @@ class IronicDriver(virt_driver.ComputeDriver):
 
                 timer = loopingcall.FixedIntervalLoopingCall(
                     self._wait_for_power_state, instance, 'soft power off')
-                timer.start(interval=CONF.ironic.api_retry_interval).wait()
+                timer.start(
+                    interval=CONF.ironic.status_code_retry_delay).wait()
                 node = self._validate_instance_and_node(instance)
                 if node.power_state == ironic_states.POWER_OFF:
                     LOG.info('Successfully soft powered off Ironic node %s',
@@ -1512,7 +1513,7 @@ class IronicDriver(virt_driver.ComputeDriver):
             node.id, PowerAction.POWER_OFF)
         timer = loopingcall.FixedIntervalLoopingCall(
                     self._wait_for_power_state, instance, 'power off')
-        timer.start(interval=CONF.ironic.api_retry_interval).wait()
+        timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
         LOG.info('Successfully hard powered off Ironic node %s',
                  node.id, instance=instance)
 
@@ -1540,7 +1541,7 @@ class IronicDriver(virt_driver.ComputeDriver):
 
         timer = loopingcall.FixedIntervalLoopingCall(
                     self._wait_for_power_state, instance, 'power on')
-        timer.start(interval=CONF.ironic.api_retry_interval).wait()
+        timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
         LOG.info('Successfully powered on Ironic node %s',
                  node.id, instance=instance)
 
@@ -1812,7 +1813,7 @@ class IronicDriver(virt_driver.ComputeDriver):
         # to ACTIVE once the redeploy is finished.
         timer = loopingcall.FixedIntervalLoopingCall(self._wait_for_active,
                                                      instance)
-        timer.start(interval=CONF.ironic.api_retry_interval).wait()
+        timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
         LOG.info('Instance was successfully rebuilt', instance=instance)
 
     def network_binding_host_id(self, context, instance):
@@ -2329,7 +2330,7 @@ class IronicDriver(virt_driver.ComputeDriver):
             raise exception.InstanceRescueFailure(reason=str(e))
 
         timer = loopingcall.FixedIntervalLoopingCall(_wait_for_rescue)
-        timer.start(interval=CONF.ironic.api_retry_interval).wait()
+        timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
         LOG.info('Successfully rescued Ironic node %(node)s',
                  {'node': node_id}, instance=instance)
 
@@ -2369,7 +2370,7 @@ class IronicDriver(virt_driver.ComputeDriver):
             raise exception.InstanceUnRescueFailure(reason=str(e))
 
         timer = loopingcall.FixedIntervalLoopingCall(_wait_for_unrescue)
-        timer.start(interval=CONF.ironic.api_retry_interval).wait()
+        timer.start(interval=CONF.ironic.status_code_retry_delay).wait()
         LOG.info('Successfully unrescued Ironic node %(node)s',
                  {'node': node_id}, instance=instance)
 
