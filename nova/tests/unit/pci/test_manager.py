@@ -967,6 +967,27 @@ class PciDevTrackerTestCase(test.NoDBTestCase):
         self.assertIn(pci_device.id, free_pci_device_ids)
         self.assertIsNone(self.tracker.allocations.get(instance_uuid))
 
+    def test_free_device_removes_device_from_instance(self):
+        # Claim and allocate a single PCI device to the instance.
+        pci_requests_obj = self._create_pci_requests_object(
+            [{'count': 1, 'spec': [{'vendor_id': 'v'}]}])
+        self.tracker.claim_instance(mock.sentinel.context,
+                                    pci_requests_obj, None)
+        self.tracker.update_pci_for_instance(None, self.inst, sign=1)
+
+        # The device is now attached to the instance object held by the
+        # compute manager.
+        self.assertEqual(1, len(self.inst.pci_devices.objects))
+        pci_device = self.inst.pci_devices.objects[0]
+
+        # Freeing the device must also remove it from the instance's
+        # pci_devices list. Otherwise the (now free) device is still reported
+        # as attached to the instance, ends up in the generated libvirt XML,
+        # and remains in the pci_devices table as owned by the instance.
+        self.tracker.free_device(pci_device, self.inst)
+
+        self.assertEqual([], self.inst.pci_devices.objects)
+
     def test_free_instance_claims(self):
         # Create an InstancePCIRequest object
         pci_requests_obj = self._create_pci_requests_object(

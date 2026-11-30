@@ -1,0 +1,11 @@
+---
+fixes:
+  - |
+    Fixed a bug where a PCI device (including an SR-IOV based vGPU) claimed on
+    the destination host of an evacuation was not freed when the evacuation
+    failed on that host after the claim, for example because spawning the
+    instance failed. The device stayed allocated to the instance, which then
+    had PCI devices allocated on both the source and the destination host,
+    until the periodic resource audit on the destination host freed it. Any
+    aborted move claim also left the migration context on the instance. See
+    `bug 2160347 <https://bugs.launchpad.net/nova/+bug/2160347>`_.
