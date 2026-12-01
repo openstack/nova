@@ -1,0 +1,12 @@
+---
+fixes:
+  - |
+    ``GET /os-hypervisors/{id}/uptime`` (microversions 2.1 to 2.87) no longer
+    makes an RPC call when the compute node stats report that the driver
+    cannot supply uptime, as the ironic driver does. Previously every request
+    raised ``NotImplementedError`` on the compute, emitting a legacy
+    ``get_host_uptime`` error notification, a versioned ``compute.exception``
+    notification and an ``ERROR`` traceback. ``NotImplementedError`` is now
+    also declared expected on the compute manager method, so the fallback path
+    no longer logs a traceback.
+    `Bug #2168568 <https://bugs.launchpad.net/nova/+bug/2168568>`_

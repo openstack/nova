@@ -573,6 +573,23 @@ class HypervisorsTestV21(test.NoDBTestCase):
                 self.controller.uptime, req, hyper_id)
             self.assertEqual(1, mock_get_uptime.call_count)
 
+    def test_uptime_unsupported_driver_skips_rpc(self):
+        """A stats['uptime'] sentinel of None returns 501 without an RPC."""
+        hyper = copy.deepcopy(self.TEST_HYPERS_OBJ[0])
+        hyper.stats = {'uptime': None}
+        self.controller.host_api.compute_node_get = mock.MagicMock(
+            return_value=hyper)
+
+        with mock.patch.object(
+            self.controller.host_api, 'get_host_uptime',
+        ) as mock_get_uptime:
+            req = self._get_request(True)
+            hyper_id = self._get_hyper_id()
+            self.assertRaises(
+                exc.HTTPNotImplemented,
+                self.controller.uptime, req, hyper_id)
+            mock_get_uptime.assert_not_called()
+
     def test_uptime_host_not_found(self):
         with mock.patch.object(
             self.controller.host_api, 'get_host_uptime',
@@ -1490,6 +1507,10 @@ class HypervisorsTestV288(HypervisorsTestV275):
         pass
 
     def test_uptime_not_implemented(self):
+        # the separate 'uptime' API has been removed, so skip this test
+        pass
+
+    def test_uptime_unsupported_driver_skips_rpc(self):
         # the separate 'uptime' API has been removed, so skip this test
         pass
 

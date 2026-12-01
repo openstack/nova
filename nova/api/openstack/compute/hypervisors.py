@@ -104,7 +104,7 @@ class HypervisorsController(wsgi.Controller):
                     uptime = self.host_api.get_host_uptime(
                         req.environ['nova.context'], hypervisor.host)
                 except (
-                        NotImplementedError,  # only raised in tests
+                        NotImplementedError,
                         exception.ComputeServiceUnavailable,
                         exception.HostMappingNotFound,
                         exception.HostNotFound,
@@ -410,6 +410,14 @@ class HypervisorsController(wsgi.Controller):
         ):
             msg = _("Hypervisor with ID '%s' could not be found.") % id
             raise webob.exc.HTTPNotFound(explanation=msg)
+
+        # NOTE(cardoe): stats['uptime'] of None is the sentinel for a driver
+        # that cannot report uptime. Honour it rather than RPC'ing, since the
+        # resulting NotImplementedError emits an error notification and logs a
+        # traceback on the compute.
+        stats = hyp.stats if "stats" in hyp else None
+        if stats and "uptime" in stats and stats["uptime"] is None:
+            common.raise_feature_not_supported()
 
         # Get the uptime
         try:
