@@ -1,0 +1,6 @@
+---
+deprecations:
+  - |
+    The ``[neutron] http_retries`` config option has been deprecated in favour
+    of ``[neutron] connect_retries``. A temporary alias is provided for
+    backwards compatibility.

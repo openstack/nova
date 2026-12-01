@@ -257,9 +257,9 @@ class TestNeutronClient(test.NoDBTestCase):
             exception.Unauthorized,
             client.list_networks)
 
-    def test_neutron_http_retries(self):
+    def test_neutron_connect_retries(self):
         retries = 42
-        self.flags(http_retries=retries, group='neutron')
+        self.flags(connect_retries=retries, group='neutron')
         my_context = context.RequestContext('userid',
                                             uuids.my_tenant,
                                             auth_token='token')

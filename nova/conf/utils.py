@@ -43,9 +43,12 @@ def get_ksa_adapter_opts(default_service_type, deprecated_opts=None):
             opts.remove(opt)
 
     # Override defaults that make sense for nova
-    cfg.set_defaults(opts,
-                     valid_interfaces=['internal', 'public'],
-                     service_type=default_service_type)
+    cfg.set_defaults(
+        opts,
+        valid_interfaces=['internal', 'public'],
+        service_type=default_service_type,
+        connect_retries=3,
+    )
     return opts
 
 
