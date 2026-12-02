@@ -231,10 +231,13 @@ def get_client(context, admin=False):
     auth_plugin = _get_auth_plugin(context, admin=admin)
     session = service_auth.get_service_auth_session(
             nova.conf.neutron.NEUTRON_GROUP)
-    client_args = dict(session=session,
-                       auth=auth_plugin,
-                       global_request_id=context.global_id,
-                       connect_retries=CONF.neutron.http_retries)
+
+    client_args = {
+        'session': session,
+        'auth': auth_plugin,
+        'global_request_id': context.global_id,
+        'connect_retries': CONF.neutron.connect_retries,
+    }
 
     # NOTE(efried): We build an adapter
     #               to pull conf options

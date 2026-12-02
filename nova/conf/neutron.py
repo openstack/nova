@@ -94,20 +94,6 @@ Related options:
 * ``[neutron_physnet_$PHYSNET] numa_nodes`` must be configured for each value
   of ``$PHYSNET`` specified by this option
 """),
-    cfg.IntOpt('http_retries',
-               default=3,
-               min=0,
-               help="""
-Number of times neutronclient should retry on any failed http call.
-
-0 means connection is attempted only once. Setting it to any positive integer
-means that on failure connection is retried that many times e.g. setting it
-to 3 means total attempts to connect will be 4.
-
-Possible values:
-
-* Any integer value. 0 means connection is attempted only once
-"""),
 ]
 
 metadata_proxy_opts = [
@@ -138,11 +124,19 @@ Related options:
 
 ALL_OPTS = (neutron_opts + metadata_proxy_opts)
 
+deprecated_ksa_opts = {
+    'connect_retries': [
+        cfg.DeprecatedOpt('http_retries', group=neutron_group.name)
+    ],
+}
+
 
 def register_opts(conf):
     conf.register_group(neutron_group)
     conf.register_opts(ALL_OPTS, group=neutron_group)
-    confutils.register_ksa_opts(conf, neutron_group, DEFAULT_SERVICE_TYPE)
+    confutils.register_ksa_opts(
+        conf, neutron_group, DEFAULT_SERVICE_TYPE,
+        deprecated_opts=deprecated_ksa_opts)
 
 
 def register_dynamic_opts(conf):
