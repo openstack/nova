@@ -5691,7 +5691,9 @@ class ComputeManager(manager.Manager):
         finally:
             self._delete_stashed_flavor_info(instance)
 
-    def _finish_revert_resize(self, context, instance, migration, request_spec):
+    def _finish_revert_resize(
+        self, context, instance, migration, request_spec
+    ):
         """Inner version of finish_revert_resize."""
         with self._error_out_instance_on_exception(context, instance):
             bdms = self._update_bdm_for_swap_to_finish_resize(
