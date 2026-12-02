@@ -26,6 +26,7 @@ import typing as ty
 
 from collections import defaultdict
 
+from keystoneauth1.loading import adapter as ks_adapter
 from neutronclient.common import exceptions as neutron_client_exc
 from neutronclient.v2_0 import client as clientv20
 from oslo_concurrency import lockutils
@@ -232,29 +233,18 @@ def get_client(context, admin=False):
     session = service_auth.get_service_auth_session(
             nova.conf.neutron.NEUTRON_GROUP)
 
-    client_args = {
-        'session': session,
-        'auth': auth_plugin,
-        'global_request_id': context.global_id,
-        'connect_retries': CONF.neutron.connect_retries,
-    }
+    client_args: dict[str, ty.Any] = {}
+    ks_adapter.process_conf_options(CONF.neutron, client_args)
 
-    # NOTE(efried): We build an adapter
-    #               to pull conf options
-    #               to pass to neutronclient
-    #               which uses them to build an Adapter.
-    # This should be unwound at some point.
-    adap = utils.get_ksa_adapter(
-        'network', ksa_auth=auth_plugin, ksa_session=session)
-    client_args = dict(client_args,
-                       service_type=adap.service_type,
-                       service_name=adap.service_name,
-                       interface=adap.interface,
-                       region_name=adap.region_name,
-                       endpoint_override=adap.endpoint_override)
-
-    return ClientWrapper(clientv20.Client(**client_args),
-                         admin=admin or context.is_admin)
+    return ClientWrapper(
+        clientv20.Client(
+            session=session,
+            auth=auth_plugin,
+            global_request_id=context.global_id,
+            **client_args
+        ),
+        admin=admin or context.is_admin
+    )
 
 
 def _is_not_duplicate(item, items, items_list_name, instance):
