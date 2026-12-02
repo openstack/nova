@@ -33,7 +33,6 @@ from nova import exception
 from nova import objects
 from nova.objects import fields as obj_fields
 import nova.privsep.fs
-import nova.privsep.qemu
 from nova import test
 from nova.tests import fixtures as nova_fixtures
 from nova.tests.unit import fake_instance

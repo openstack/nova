@@ -17,7 +17,6 @@ import time
 from oslo_log import log as logging
 from oslo_utils import excutils
 import webob.dec
-import webob.exc
 
 from nova.api.openstack import wsgi
 from nova.api import wsgi as base_wsgi

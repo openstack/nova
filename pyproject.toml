@@ -164,10 +164,13 @@ files = [
 line-length = 79
 
 [tool.ruff.lint]
+preview = true
 select = ["C90", "E", "F", "G", "LOG", "UP"]
 ignore = [
+    "E251",   # Unexpected spaces around keyword / parameter equals
     "E402",   # Module level import not at top of file
     "E731",   # Do not assign a `lambda` expression, use a `def`
+    "LOG004", # `.exception()` call outside exception handlers
     "UP004",  # Class {name} inherits from object
     "UP008",  # Use super() instead of super(__class__, self)
     "UP015",  # Unnecessary mode argument

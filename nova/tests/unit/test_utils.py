@@ -15,7 +15,6 @@
 import datetime
 import hashlib
 import os
-import os.path
 import threading
 import time
 from unittest import mock

@@ -77,7 +77,6 @@ from nova.objects import service as service_obj
 from nova.pci import request as pci_request
 from nova.policies import servers as servers_policies
 from nova.policies import shelve as shelve_policies
-import nova.policy
 from nova import profiler
 from nova import rpc
 from nova.scheduler.client import query

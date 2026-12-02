@@ -58,7 +58,6 @@ from oslo_log import log as logging
 from oslo_service import periodic_task
 
 import nova.conf
-import nova.db.main.api
 from nova import profiler
 from nova import rpc
 
