@@ -1230,45 +1230,31 @@ class CinderClientTestCase(test.NoDBTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    @mock.patch('cinderclient.client.get_volume_api_from_url',
-                return_value='3')
-    def test_create_v3_client_no_microversion(self, get_volume_api):
+    def test_create_v3_client_no_microversion(self):
         """Tests that creating a v3 client, which is the default, and without
         specifying a microversion will default to 3.0 as the version to use.
         """
         client = cinder.cinderclient(self.ctxt)
         self.assertEqual(cinder_api_versions.APIVersion('3.0'),
                          client.api_version)
-        get_volume_api.assert_called_once_with(
-            self.mock_session.get_endpoint.return_value)
 
-    @mock.patch('nova.volume.cinder._get_highest_client_server_version',
+    @mock.patch('nova.volume.cinder.cinder_api_versions.discover_version',
                 # Fake the case that cinder is really old.
-                return_value=cinder_api_versions.APIVersion('2.0'))
-    @mock.patch('cinderclient.client.get_volume_api_from_url',
-                return_value='3')
+                return_value=cinder_api_versions.APIVersion('3.0'))
     def test_create_v3_client_with_microversion_too_new(self,
-                                                        get_volume_api,
-                                                        get_highest_version):
+                                                        mock_discover):
         """Tests that creating a v3 client and requesting a microversion that
-        is either too new for the server (or client) to support raises an
-        exception.
+        is too new for the server to support raises an exception.
         """
         self.assertRaises(exception.CinderAPIVersionNotAvailable,
                           cinder.cinderclient, self.ctxt, microversion='3.44')
-        get_volume_api.assert_called_once_with(
-            self.mock_session.get_endpoint.return_value)
-        get_highest_version.assert_called_once_with(
-            self.ctxt, self.mock_session.get_endpoint.return_value)
+        mock_discover.assert_called_once_with(
+            mock.ANY, cinder_api_versions.APIVersion('3.44'))
 
-    @mock.patch('nova.volume.cinder._get_highest_client_server_version',
-                return_value=cinder_api_versions.APIVersion(
-                    cinder_api_versions.MAX_VERSION))
-    @mock.patch('cinderclient.client.get_volume_api_from_url',
-                return_value='3')
+    @mock.patch('nova.volume.cinder.cinder_api_versions.discover_version',
+                return_value=cinder_api_versions.APIVersion('3.44'))
     def test_create_v3_client_with_microversion_available(self,
-                                                          get_volume_api,
-                                                          get_highest_version):
+                                                          mock_discover):
         """Tests that creating a v3 client and requesting a microversion that
         is available in the server and supported by the client will result in
         creating a Client object with the requested microversion.
@@ -1276,17 +1262,13 @@ class CinderClientTestCase(test.NoDBTestCase):
         client = cinder.cinderclient(self.ctxt, microversion='3.44')
         self.assertEqual(cinder_api_versions.APIVersion('3.44'),
                          client.api_version)
-        get_volume_api.assert_called_once_with(
-            self.mock_session.get_endpoint.return_value)
-        get_highest_version.assert_called_once_with(
-            self.ctxt, self.mock_session.get_endpoint.return_value)
+        mock_discover.assert_called_once_with(
+            mock.ANY, cinder_api_versions.APIVersion('3.44'))
 
-    @mock.patch('nova.volume.cinder._get_highest_client_server_version',
+    @mock.patch('nova.volume.cinder.cinder_api_versions.discover_version',
                 new_callable=mock.NonCallableMock)  # asserts not called
-    @mock.patch('cinderclient.client.get_volume_api_from_url',
-                return_value='3')
     def test_create_v3_client_with_microversion_skip_version_check(
-            self, get_volume_api, get_highest_version):
+            self, mock_discover):
         """Tests that creating a v3 client and requesting a microversion
         but asking to skip the version discovery check is honored.
         """
@@ -1294,8 +1276,6 @@ class CinderClientTestCase(test.NoDBTestCase):
                                      skip_version_check=True)
         self.assertEqual(cinder_api_versions.APIVersion('3.44'),
                          client.api_version)
-        get_volume_api.assert_called_once_with(
-            self.mock_session.get_endpoint.return_value)
 
     @mock.patch('nova.volume.cinder.LOG.error')
     @mock.patch.object(ks_loading, 'load_auth_from_conf_options')

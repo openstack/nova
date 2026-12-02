@@ -22,14 +22,12 @@ import collections
 import copy
 import functools
 import sys
-import urllib
 
 from cinderclient import api_versions as cinder_api_versions
 from cinderclient import client as cinder_client
 from cinderclient import exceptions as cinder_exception
 from keystoneauth1 import exceptions as keystone_exception
 from oslo_log import log as logging
-from oslo_serialization import jsonutils
 from oslo_utils import excutils
 from oslo_utils import strutils
 import retrying
@@ -76,103 +74,8 @@ def _get_auth(context):
             context, user_auth=user_auth)
 
 
-# NOTE(efried): Bug #1752152
-# This method is copied/adapted from cinderclient.client.get_server_version so
-# we can use Session.get rather than a raw requests.get to retrieve the
-# version document. This enables HTTPS by gleaning cert info from the session
-# config.
-def _get_server_version(context, url):
-    """Queries the server via the naked endpoint and gets version info.
-
-    :param context: The nova request context for auth.
-    :param url: url of the cinder endpoint
-    :returns: APIVersion object for min and max version supported by
-              the server
-    """
-    min_version = "2.0"
-    current_version = "2.0"
-
-    session = service_auth.get_service_auth_session(
-            nova.conf.cinder.cinder_group.name)
-    auth = _get_auth(context)
-
-    try:
-        u = urllib.parse.urlparse(url)
-        version_url = None
-
-        # NOTE(andreykurilin): endpoint URL has at least 2 formats:
-        #   1. The classic (legacy) endpoint:
-        #       http://{host}:{optional_port}/v{2 or 3}/{project-id}
-        #       http://{host}:{optional_port}/v{2 or 3}
-        #   3. Under wsgi:
-        #       http://{host}:{optional_port}/volume/v{2 or 3}
-        for ver in ['v2', 'v3']:
-            if u.path.endswith(ver) or "/{0}/".format(ver) in u.path:
-                path = u.path[:u.path.rfind(ver)]
-                version_url = '%s://%s%s' % (u.scheme, u.netloc, path)
-                break
-
-        if not version_url:
-            # NOTE(andreykurilin): probably, it is one of the next cases:
-            #  * https://volume.example.com/
-            #  * https://example.com/volume
-            # leave as is without cropping.
-            version_url = url
-
-        response = session.get(version_url, auth=auth)
-        data = jsonutils.loads(response.text)
-        versions = data['versions']
-        for version in versions:
-            if '3.' in version['version']:
-                min_version = version['min_version']
-                current_version = version['version']
-                break
-    except cinder_exception.ClientException as e:
-        LOG.warning("Error in server version query:%s\n"
-                    "Returning APIVersion 2.0", str(e.message))
-    return (cinder_api_versions.APIVersion(min_version),
-            cinder_api_versions.APIVersion(current_version))
-
-
-# NOTE(efried): Bug #1752152
-# This method is copied/adapted from
-# cinderclient.client.get_highest_client_server_version.  See note on
-# _get_server_version.
-def _get_highest_client_server_version(context, url):
-    """Returns highest APIVersion supported version by client and server."""
-    min_server, max_server = _get_server_version(context, url)
-    max_client = cinder_api_versions.APIVersion(
-        cinder_api_versions.MAX_VERSION)
-    return min(max_server, max_client)
-
-
-def _check_microversion(context, url, microversion):
-    """Checks to see if the requested microversion is supported by the current
-    version of python-cinderclient and the volume API endpoint.
-
-    :param context: The nova request context for auth.
-    :param url: Cinder API endpoint URL.
-    :param microversion: Requested microversion. If not available at the given
-        API endpoint URL, a CinderAPIVersionNotAvailable exception is raised.
-    :returns: The microversion if it is available. This can be used to
-        construct the cinder v3 client object.
-    :raises: CinderAPIVersionNotAvailable if the microversion is not available.
-    """
-    max_api_version = _get_highest_client_server_version(context, url)
-    # Check if the max_api_version matches the requested minimum microversion.
-    if max_api_version.matches(microversion):
-        # The requested microversion is supported by the client and the server.
-        return microversion
-    raise exception.CinderAPIVersionNotAvailable(version=microversion)
-
-
 def _get_cinderclient_parameters(context):
-    session = service_auth.get_service_auth_session(
-            nova.conf.cinder.cinder_group.name)
-
     auth = _get_auth(context)
-
-    url = None
 
     service_type, service_name, interface = CONF.cinder.catalog_info.split(':')
 
@@ -186,20 +89,11 @@ def _get_cinderclient_parameters(context):
     if CONF.cinder.endpoint_template:
         url = CONF.cinder.endpoint_template % context.to_dict()
         service_parameters['endpoint_override'] = url
-    else:
-        url = session.get_endpoint(auth, **service_parameters)
 
-    return auth, service_parameters, url
+    return auth, service_parameters
 
 
-def is_microversion_supported(context, microversion):
-    # NOTE(efried): Work around bug #1752152.  Call the cinderclient() builder
-    # in a way that just does a microversion check.
-    cinderclient(context, microversion=microversion, check_only=True)
-
-
-def cinderclient(context, microversion=None, skip_version_check=False,
-                 check_only=False):
+def cinderclient(context, microversion=None, skip_version_check=False):
     """Constructs a cinder client object for making API requests.
 
     :param context: The nova request context for auth.
@@ -211,47 +105,39 @@ def cinderclient(context, microversion=None, skip_version_check=False,
         requested, the version discovery check is skipped and the microversion
         is used directly. This should only be used if a previous check for the
         same microversion was successful.
-    :param check_only: If True, don't build the actual client; just do the
-        setup and version checking.
-    :raises: UnsupportedCinderAPIVersion if a major version other than 3 is
-        requested.
     :raises: CinderAPIVersionNotAvailable if microversion checking is requested
         and the specified microversion is higher than what the service can
         handle.
-    :returns: A cinderclient.client.Client wrapper, unless check_only is False.
+    :returns: A cinderclient.client.Client wrapper.
     """
 
-    auth, service_parameters, url = _get_cinderclient_parameters(context)
-
-    # TODO(jamielennox): This should be using proper version discovery from
-    # the cinder service rather than just inspecting the URL for certain string
-    # values.
-    version = cinder_client.get_volume_api_from_url(url)
-
-    if version != '3':
-        raise exception.UnsupportedCinderAPIVersion(version=version)
-
-    version = '3.0'
-    # Check to see a specific microversion is requested and if so, can it
-    # be handled by the backing server.
-    if microversion is not None:
-        if skip_version_check:
-            version = microversion
-        else:
-            version = _check_microversion(context, url, microversion)
-
-    if check_only:
-        return
+    auth, service_parameters = _get_cinderclient_parameters(context)
 
     session = service_auth.get_service_auth_session(
         nova.conf.cinder.cinder_group.name)
-    return cinder_client.Client(
-        version,
+    client = cinder_client.Client(
+        microversion or '3.0',
         session=session,
         auth=auth,
         connect_retries=CONF.cinder.http_retries,
         global_request_id=context.global_id,
         **service_parameters)
+
+    if microversion is not None:
+        if not skip_version_check:
+            requested = cinder_api_versions.APIVersion(microversion)
+            try:
+                negotiated = cinder_api_versions.discover_version(
+                    client, requested)
+            except cinder_exception.UnsupportedVersion:
+                raise exception.CinderAPIVersionNotAvailable(
+                    version=microversion)
+            if negotiated < requested:
+                raise exception.CinderAPIVersionNotAvailable(
+                    version=microversion)
+        client.api_version = cinder_api_versions.APIVersion(microversion)
+
+    return client
 
 
 def _untranslate_volume_summary_view(context, vol):

@@ -139,9 +139,6 @@ class CinderFixture(fixtures.Fixture):
             'nova.volume.cinder.API.roll_detaching',
             side_effect=self.fake_roll_detaching, autospec=False))
         self.useFixture(fixtures.MockPatch(
-            'nova.volume.cinder.is_microversion_supported',
-            side_effect=(lambda ctxt, microversion: None), autospec=False))
-        self.useFixture(fixtures.MockPatch(
             'nova.volume.cinder.API.check_attached',
             side_effect=(lambda *args, **kwargs: None), autospec=False))
         self.useFixture(fixtures.MockPatch(
