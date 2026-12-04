@@ -14,7 +14,6 @@ import webob
 
 from nova.api.openstack.compute import server_shares
 from nova.compute import vm_states
-from nova import context
 from nova.db.main import models
 from nova import objects
 from nova.tests.unit.api.openstack import fakes
@@ -46,13 +45,6 @@ class ServerSharesTest(BaseTestCase):
     def setUp(self):
         super(ServerSharesTest, self).setUp()
         self.controller = server_shares.ServerSharesController()
-        inst_map = objects.InstanceMapping(
-            project_id=fakes.FAKE_PROJECT_ID,
-            user_id=fakes.FAKE_USER_ID,
-            cell_mapping=objects.CellMappingList.get_all(
-                context.get_admin_context())[1])
-        self.stub_out('nova.objects.InstanceMapping.get_by_instance_uuid',
-                      lambda s, c, u: inst_map)
         self.req = fakes.HTTPRequest.blank(
                 '/servers/%s/shares' % (UUID),
                 use_admin_context=False, version=self.wsgi_api_version)

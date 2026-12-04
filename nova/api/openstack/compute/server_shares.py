@@ -22,20 +22,12 @@ from nova.api.openstack import wsgi
 from nova.api import validation
 from nova.compute import api as compute
 from nova.compute import vm_states
-from nova import context as nova_context
 from nova import exception
 from nova import objects
 from nova.objects import fields
 from nova.policies import server_shares as ss_policies
 from nova.share import manila
 from nova.virt import hardware as hw
-
-
-def _get_instance_mapping(context, server_id):
-    try:
-        return objects.InstanceMapping.get_by_instance_uuid(context, server_id)
-    except exception.InstanceMappingNotFound as e:
-        raise webob.exc.HTTPNotFound(explanation=e.format_message())
 
 
 @validation.validated
@@ -47,12 +39,11 @@ class ServerSharesController(wsgi.Controller):
         self.compute_api = compute.API()
         self.manila = manila.API()
 
-    def _get_instance_from_server_uuid(self, context, server_id):
-        instance = common.get_instance(self.compute_api, context, server_id)
-        return instance
-
     def _check_instance_in_valid_state(self, context, server_id, action):
-        instance = self._get_instance_from_server_uuid(context, server_id)
+        # common.get_instance() targets the context to the cell where the
+        # instance lives, so subsequent queries on the returned context
+        # (e.g. share mappings) hit the correct cell database.
+        instance = common.get_instance(self.compute_api, context, server_id)
         if (
             (action == "create share" and
              instance.vm_state not in vm_states.STOPPED) or
@@ -78,17 +69,14 @@ class ServerSharesController(wsgi.Controller):
     @validation.response_body_schema(schema.index_response)
     def index(self, req, server_id):
         context = req.environ["nova.context"]
-        # Get instance mapping to query the required cell database
-        im = _get_instance_mapping(context, server_id)
+        # Ensure the instance exists and target the context to its cell.
+        instance = common.get_instance(self.compute_api, context, server_id)
         context.can(ss_policies.POLICY_ROOT % 'index',
-                    target={'project_id': im.project_id})
+                    target={'project_id': instance.project_id})
 
-        with nova_context.target_cell(context, im.cell_mapping) as cctxt:
-            # Ensure the instance exists
-            self._get_instance_from_server_uuid(cctxt, server_id)
-            db_shares = objects.ShareMappingList.get_by_instance_uuid(
-                cctxt, server_id
-            )
+        db_shares = objects.ShareMappingList.get_by_instance_uuid(
+            context, server_id
+        )
 
         return self._view_builder._list_view(db_shares)
 
@@ -144,57 +132,54 @@ class ServerSharesController(wsgi.Controller):
                 )
 
         context = req.environ["nova.context"]
-        # Get instance mapping to query the required cell database
-        im = _get_instance_mapping(context, server_id)
+        # Ensure the instance exists and target the context to its cell.
+        instance = common.get_instance(self.compute_api, context, server_id)
         context.can(
             ss_policies.POLICY_ROOT % 'create',
-            target={'project_id': im.project_id}
+            target={'project_id': instance.project_id}
+        )
+
+        instance = self._check_instance_in_valid_state(
+            context, server_id, "create share"
         )
 
         share_dict = body['share']
         share_id = share_dict.get('share_id')
-        with nova_context.target_cell(context, im.cell_mapping) as cctxt:
-            instance = self._check_instance_in_valid_state(
-                cctxt,
-                server_id,
-                "create share"
-            )
+        try:
+            hw.check_shares_supported(context, instance)
 
-            try:
-                hw.check_shares_supported(cctxt, instance)
+            manila_share_data = self.manila.get(context, share_id)
+            _check_manila_share(manila_share_data)
 
-                manila_share_data = self.manila.get(cctxt, share_id)
-                _check_manila_share(manila_share_data)
+            share_mapping = objects.ShareMapping(context)
+            share_mapping.uuid = uuidutils.generate_uuid()
+            share_mapping.instance_uuid = server_id
+            share_mapping.share_id = manila_share_data.id
+            share_mapping.status = fields.ShareMappingStatus.ATTACHING
+            share_mapping.tag = share_dict.get('tag', manila_share_data.id)
+            share_mapping.export_location = (
+                manila_share_data.export_location)
+            share_mapping.share_proto = manila_share_data.share_proto
 
-                share_mapping = objects.ShareMapping(cctxt)
-                share_mapping.uuid = uuidutils.generate_uuid()
-                share_mapping.instance_uuid = server_id
-                share_mapping.share_id = manila_share_data.id
-                share_mapping.status = fields.ShareMappingStatus.ATTACHING
-                share_mapping.tag = share_dict.get('tag', manila_share_data.id)
-                share_mapping.export_location = (
-                    manila_share_data.export_location)
-                share_mapping.share_proto = manila_share_data.share_proto
+            _try_create_share_mapping(context, share_mapping)
+            self.compute_api.allow_share(context, instance, share_mapping)
 
-                _try_create_share_mapping(cctxt, share_mapping)
-                self.compute_api.allow_share(cctxt, instance, share_mapping)
+            view = self._view_builder._show_view(context, share_mapping)
 
-                view = self._view_builder._show_view(cctxt, share_mapping)
-
-            except (exception.ShareNotFound) as e:
-                raise webob.exc.HTTPNotFound(explanation=e.format_message())
-            except (exception.ShareStatusIncorect) as e:
-                raise webob.exc.HTTPConflict(explanation=e.format_message())
-            except (exception.ShareMissingExportLocation) as e:
-                raise webob.exc.HTTPConflict(explanation=e.format_message())
-            except (exception.ShareProtocolNotSupported) as e:
-                raise webob.exc.HTTPConflict(explanation=e.format_message())
-            except (exception.ShareMappingAlreadyExists) as e:
-                raise webob.exc.HTTPConflict(explanation=e.format_message())
-            except (exception.ForbiddenSharesNotSupported) as e:
-                raise webob.exc.HTTPForbidden(explanation=e.format_message())
-            except (exception.ForbiddenSharesNotConfiguredCorrectly) as e:
-                raise webob.exc.HTTPConflict(explanation=e.format_message())
+        except (exception.ShareNotFound) as e:
+            raise webob.exc.HTTPNotFound(explanation=e.format_message())
+        except (exception.ShareStatusIncorect) as e:
+            raise webob.exc.HTTPConflict(explanation=e.format_message())
+        except (exception.ShareMissingExportLocation) as e:
+            raise webob.exc.HTTPConflict(explanation=e.format_message())
+        except (exception.ShareProtocolNotSupported) as e:
+            raise webob.exc.HTTPConflict(explanation=e.format_message())
+        except (exception.ShareMappingAlreadyExists) as e:
+            raise webob.exc.HTTPConflict(explanation=e.format_message())
+        except (exception.ForbiddenSharesNotSupported) as e:
+            raise webob.exc.HTTPForbidden(explanation=e.format_message())
+        except (exception.ForbiddenSharesNotConfiguredCorrectly) as e:
+            raise webob.exc.HTTPConflict(explanation=e.format_message())
 
         return view
 
@@ -205,27 +190,24 @@ class ServerSharesController(wsgi.Controller):
     @validation.response_body_schema(schema.show_response)
     def show(self, req, server_id, id):
         context = req.environ["nova.context"]
-        # Get instance mapping to query the required cell database
-        im = _get_instance_mapping(context, server_id)
+        # Ensure the instance exists and target the context to its cell.
+        instance = common.get_instance(self.compute_api, context, server_id)
         context.can(
             ss_policies.POLICY_ROOT % 'show',
-            target={'project_id': im.project_id}
+            target={'project_id': instance.project_id}
         )
 
-        with nova_context.target_cell(context, im.cell_mapping) as cctxt:
-            try:
-                # Ensure the instance exists
-                self._get_instance_from_server_uuid(cctxt, server_id)
-                share = objects.ShareMapping.get_by_instance_uuid_and_share_id(
-                    cctxt,
-                    server_id,
-                    id
-                )
+        try:
+            share = objects.ShareMapping.get_by_instance_uuid_and_share_id(
+                context,
+                server_id,
+                id
+            )
 
-                view = self._view_builder._show_view(cctxt, share)
+            view = self._view_builder._show_view(context, share)
 
-            except (exception.ShareNotFound) as e:
-                raise webob.exc.HTTPNotFound(explanation=e.format_message())
+        except (exception.ShareNotFound) as e:
+            raise webob.exc.HTTPNotFound(explanation=e.format_message())
 
         return view
 
@@ -235,31 +217,26 @@ class ServerSharesController(wsgi.Controller):
     @validation.response_body_schema(schema.delete_response)
     def delete(self, req, server_id, id):
         context = req.environ["nova.context"]
-        # Get instance mapping to query the required cell database
-        im = _get_instance_mapping(context, server_id)
+        # Ensure the instance exists and target the context to its cell.
+        instance = common.get_instance(self.compute_api, context, server_id)
         context.can(
             ss_policies.POLICY_ROOT % 'delete',
-            target={'project_id': im.project_id}
+            target={'project_id': instance.project_id}
         )
 
-        with nova_context.target_cell(context, im.cell_mapping) as cctxt:
-            instance = self._check_instance_in_valid_state(
-                cctxt,
-                server_id,
-                "delete share"
-            )
-            try:
-                # Ensure the instance exists
-                self._get_instance_from_server_uuid(cctxt, server_id)
-                share_mapping = (
-                    objects.ShareMapping.get_by_instance_uuid_and_share_id(
-                        cctxt, server_id, id
-                    )
+        instance = self._check_instance_in_valid_state(
+            context, server_id, "delete share"
+        )
+        try:
+            share_mapping = (
+                objects.ShareMapping.get_by_instance_uuid_and_share_id(
+                    context, server_id, id
                 )
+            )
 
-                share_mapping.status = fields.ShareMappingStatus.DETACHING
-                share_mapping.save()
-                self.compute_api.deny_share(cctxt, instance, share_mapping)
+            share_mapping.status = fields.ShareMappingStatus.DETACHING
+            share_mapping.save()
+            self.compute_api.deny_share(context, instance, share_mapping)
 
-            except (exception.ShareNotFound) as e:
-                raise webob.exc.HTTPNotFound(explanation=e.format_message())
+        except (exception.ShareNotFound) as e:
+            raise webob.exc.HTTPNotFound(explanation=e.format_message())

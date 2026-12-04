@@ -351,15 +351,6 @@ class _ServersControllerTest(ControllerTest):
 
 class ServersControllerTest(_ServersControllerTest):
 
-    @mock.patch('nova.objects.Instance.get_by_uuid')
-    @mock.patch('nova.objects.InstanceMapping.get_by_instance_uuid')
-    def test_instance_lookup_targets(self, mock_get_im, mock_get_inst):
-        ctxt = context.RequestContext('fake', fakes.FAKE_PROJECT_ID)
-        mock_get_im.return_value.cell_mapping.database_connection = uuids.cell1
-        self.controller._get_instance(ctxt, 'foo')
-        mock_get_im.assert_called_once_with(ctxt, 'foo')
-        self.assertIsNotNone(ctxt.db_connection)
-
     def test_requested_networks_prefix(self):
         """Tests that we no longer support the legacy br-<uuid> format for
         a network id.
@@ -2934,18 +2925,6 @@ class ServersControllerStartStopTest(ControllerTest):
         req_project_id = self.req.environ['nova.context'].project_id
         self.useFixture(nova_fixtures.SingleCellSimple())
 
-        def fake_get(ctrl, ctxt, uuid):
-            if uuid == 'test_inst':
-                raise webob.exc.HTTPNotFound(explanation='fakeout')
-            return fakes.stub_instance_obj(None,
-                                           vm_state=vm_states.ACTIVE,
-                                           project_id=req_project_id,
-                                           user_id=req_user_id)
-
-        self.useFixture(
-            fixtures.MonkeyPatch('nova.api.openstack.compute.servers.'
-                                 'ServersController._get_instance',
-                                 fake_get))
         fake_get = fakes.fake_compute_get(vm_state=vm_states.ACTIVE,
                                           project_id=req_project_id,
                                           user_id=req_user_id)
@@ -3023,18 +3002,18 @@ class ServersControllerStartStopTest(ControllerTest):
         self.assertRaises(webob.exc.HTTPConflict,
             self.controller._stop, req, FAKE_UUID, body=body)
 
-    @mock.patch('nova.db.main.api.instance_get_by_uuid')
-    def test_start_with_bogus_id(self, mock_get):
-        mock_get.side_effect = exception.InstanceNotFound(instance_id='fake')
+    def test_start_with_bogus_id(self):
+        self.mock_get.side_effect = exception.InstanceNotFound(
+            instance_id='fake')
 
         req = fakes.HTTPRequestV21.blank(self.path_action % 'test_inst')
         body = {'os-start': None}
         self.assertRaises(webob.exc.HTTPNotFound,
             self.controller._start, req, 'test_inst', body=body)
 
-    @mock.patch('nova.db.main.api.instance_get_by_uuid')
-    def test_stop_with_bogus_id(self, mock_get):
-        mock_get.side_effect = exception.InstanceNotFound(instance_id='fake')
+    def test_stop_with_bogus_id(self):
+        self.mock_get.side_effect = exception.InstanceNotFound(
+            instance_id='fake')
 
         req = fakes.HTTPRequestV21.blank(self.path_action % 'test_inst')
         body = {'os-stop': None}
@@ -3055,16 +3034,6 @@ class _ServersControllerRebuildTest(ControllerTest):
         self.req_project_id = self.req.environ['nova.context'].project_id
         self.useFixture(nova_fixtures.SingleCellSimple())
 
-        def fake_get(ctrl, ctxt, uuid):
-            return fakes.stub_instance_obj(None,
-                                           vm_state=vm_states.ACTIVE,
-                                           project_id=self.req_project_id,
-                                           user_id=self.req_user_id)
-
-        self.useFixture(
-            fixtures.MonkeyPatch('nova.api.openstack.compute.servers.'
-                                 'ServersController._get_instance',
-                                 fake_get))
         fake_get = fakes.fake_compute_get(vm_state=vm_states.ACTIVE,
                                           project_id=self.req_project_id,
                                           user_id=self.req_user_id)
@@ -4411,15 +4380,12 @@ class ServersControllerTriggerCrashDumpTest(ControllerTest):
                                                 vm_state=vm_states.ACTIVE,
                                                 project_id=self.project_id)
 
-        def fake_get(ctrl, ctxt, uuid):
+        def fake_get(ctxt, uuid, *args, **kwargs):
             if uuid != FAKE_UUID:
-                raise webob.exc.HTTPNotFound(explanation='fakeout')
+                raise exception.InstanceNotFound(instance_id=uuid)
             return self.instance
 
-        self.useFixture(
-            fixtures.MonkeyPatch('nova.api.openstack.compute.servers.'
-                                 'ServersController._get_instance',
-                                 fake_get))
+        self.mock_get.side_effect = fake_get
 
         self.req = fakes.HTTPRequest.blank(self.path_action % FAKE_UUID)
         self.req.api_version_request =\

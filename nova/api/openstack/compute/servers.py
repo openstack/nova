@@ -37,7 +37,6 @@ from nova.compute import api as compute
 from nova.compute import flavors
 from nova.compute import utils as compute_utils
 import nova.conf
-from nova import context as nova_context
 from nova import exception
 from nova.i18n import _
 from nova.image import glance
@@ -1521,18 +1520,6 @@ class ServersController(wsgi.Controller):
             opt_list += ('hostname',)
         return opt_list
 
-    def _get_instance(self, context, instance_uuid):
-        try:
-            attrs = ['system_metadata', 'metadata']
-            mapping = objects.InstanceMapping.get_by_instance_uuid(
-                context, instance_uuid)
-            nova_context.set_target_cell(context, mapping.cell_mapping)
-            return objects.Instance.get_by_uuid(
-                context, instance_uuid, expected_attrs=attrs)
-        except (exception.InstanceNotFound,
-                exception.InstanceMappingNotFound) as e:
-            raise webob.exc.HTTPNotFound(explanation=e.format_message())
-
     @wsgi.response(202)
     @wsgi.expected_errors((404, 409))
     @wsgi.action('os-start')
@@ -1541,7 +1528,7 @@ class ServersController(wsgi.Controller):
     def _start(self, req, id, body):
         """Start an instance."""
         context = req.environ['nova.context']
-        instance = self._get_instance(context, id)
+        instance = common.get_instance(self.compute_api, context, id)
         context.can(server_policies.SERVERS % 'start',
                     target={'user_id': instance.user_id,
                             'project_id': instance.project_id})
@@ -1561,7 +1548,7 @@ class ServersController(wsgi.Controller):
     def _stop(self, req, id, body):
         """Stop an instance."""
         context = req.environ['nova.context']
-        instance = self._get_instance(context, id)
+        instance = common.get_instance(self.compute_api, context, id)
         context.can(server_policies.SERVERS % 'stop',
                     target={'user_id': instance.user_id,
                             'project_id': instance.project_id})
@@ -1583,7 +1570,7 @@ class ServersController(wsgi.Controller):
     def _trigger_crash_dump(self, req, id, body):
         """Trigger crash dump in an instance"""
         context = req.environ['nova.context']
-        instance = self._get_instance(context, id)
+        instance = common.get_instance(self.compute_api, context, id)
         context.can(server_policies.SERVERS % 'trigger_crash_dump',
                     target={'user_id': instance.user_id,
                             'project_id': instance.project_id})

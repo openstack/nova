@@ -97,10 +97,6 @@ class ServersPolicyTest(base.BasePolicyTest):
             fixtures.MockPatch('nova.api.openstack.common.get_instance')).mock
         self.mock_get.return_value = self.instance
 
-        self.mock_get_instance = self.useFixture(fixtures.MockPatchObject(
-            self.controller, '_get_instance')).mock
-        self.mock_get_instance.return_value = self.instance
-
         self.mock_get_network_info = self.useFixture(
             fixtures.MockPatch('nova.objects.Instance.get_network_info')).mock
         self.mock_get_network_info.return_value = model.NetworkInfo()

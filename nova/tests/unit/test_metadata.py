@@ -1758,22 +1758,24 @@ class MetadataHandlerTestCase(test.TestCase):
                             'device_metadata', 'numa_topology'])
         imd.assert_called_once_with(inst, 'bar')
 
-    @mock.patch.object(objects.Instance, 'get_by_uuid')
-    @mock.patch.object(objects.InstanceMapping, 'get_by_instance_uuid')
-    def test_get_metadata_by_instance_id_with_cell_mapping(self, mock_get_im,
-                                                           mock_get_inst):
+    @mock.patch.object(context, 'get_admin_context')
+    @mock.patch('nova.compute.api.API.get')
+    def test_get_metadata_by_instance_id_with_cell_mapping(self, mock_get,
+                                                           mock_context):
         ctxt = context.RequestContext()
         inst = objects.Instance()
-        im = objects.InstanceMapping(cell_mapping=objects.CellMapping())
-        mock_get_inst.return_value = inst
-        mock_get_im.return_value = im
+        mock_get.return_value = inst
 
         with mock.patch.object(base, 'InstanceMetadata') as imd:
-            with mock.patch('nova.context.target_cell') as mock_tc:
-                base.get_metadata_by_instance_id('foo', 'bar', ctxt=ctxt)
-                mock_tc.assert_called_once_with(ctxt, im.cell_mapping)
+            base.get_metadata_by_instance_id('foo', 'bar', ctxt=ctxt)
 
-        mock_get_im.assert_called_once_with(ctxt, 'foo')
+        self.assertFalse(mock_context.called, "get_admin_context() should not"
+                         "have been called, the context was given")
+        mock_get.assert_called_once_with(ctxt, 'foo',
+            expected_attrs=['ec2_ids', 'flavor', 'info_cache', 'metadata',
+                            'system_metadata', 'security_groups', 'keypairs',
+                            'device_metadata', 'numa_topology'],
+            cell_down_support=False)
         imd.assert_called_once_with(inst, 'bar')
 
     @mock.patch.object(objects.Instance, 'get_by_uuid')

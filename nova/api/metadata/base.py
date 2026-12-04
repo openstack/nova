@@ -24,14 +24,16 @@ from oslo_log import log as logging
 from oslo_serialization import base64
 from oslo_serialization import jsonutils
 from oslo_utils import timeutils
+import webob
 
 from nova.api.metadata import password
 from nova.api.metadata import vendordata_dynamic
 from nova.api.metadata import vendordata_json
+from nova.api.openstack import common
 from nova import block_device
+from nova.compute import api as compute
 import nova.conf
 from nova import context
-from nova import exception
 from nova.network import neutron
 from nova.network import security_group_api
 from nova import objects
@@ -688,18 +690,19 @@ def get_metadata_by_instance_id(instance_id, address, ctxt=None):
         return InstanceMetadata(instance, address)
 
     try:
-        im = objects.InstanceMapping.get_by_instance_uuid(ctxt, instance_id)
-    except exception.InstanceMappingNotFound:
+        # NOTE: pass a copy of attrs as compute_api.get() extends the list
+        # in place; we reuse attrs for the fallback lookup below.
+        instance = common.get_instance(compute.API(), ctxt, instance_id,
+                                       expected_attrs=list(attrs))
+    except webob.exc.HTTPNotFound:
+        # The instance has no cell mapping yet (e.g. cell setup is
+        # incomplete), so fall back to looking it up directly on the given
+        # context.
         LOG.warning('Instance mapping for %(uuid)s not found; '
                     'cell setup is incomplete', {'uuid': instance_id})
         instance = objects.Instance.get_by_uuid(ctxt, instance_id,
                                                 expected_attrs=attrs)
-        return InstanceMetadata(instance, address)
-
-    with context.target_cell(ctxt, im.cell_mapping) as cctxt:
-        instance = objects.Instance.get_by_uuid(cctxt, instance_id,
-                                                expected_attrs=attrs)
-        return InstanceMetadata(instance, address)
+    return InstanceMetadata(instance, address)
 
 
 def _format_instance_mapping(instance):
