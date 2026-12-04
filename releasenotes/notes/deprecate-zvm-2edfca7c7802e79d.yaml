@@ -1,0 +1,7 @@
+---
+deprecations:
+  - |
+    The zVM compute driver is now deprecated and may be removed in a future
+    release, due to no test coverage and no clear maintainer in the community.
+    If you are using the driver in production, please reach out to
+    the community on the openstack-discuss mailing list or IRC.
