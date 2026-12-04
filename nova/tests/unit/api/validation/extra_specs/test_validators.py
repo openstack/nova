@@ -147,3 +147,18 @@ class TestValidators(test.NoDBTestCase):
         for key, value in invalid_specs:
             with testtools.ExpectedException(exception.ValidationError):
                 validators.validate(key, value)
+
+
+class IronicFlavorCapabilitiesTest(test.NoDBTestCase):
+    """Regression coverage for Ironic boot-mode specs (bug 2176129)."""
+
+    def test_boot_mode(self):
+        for boot_mode in ('bios', 'uefi'):
+            with self.subTest(boot_mode=boot_mode):
+                # FIXME: Validation rejects an Ironic deployment setting.
+                exc = self.assertRaises(
+                    exception.ValidationError, validators.validate,
+                    'capabilities:boot_mode', boot_mode)
+                self.assertIn(
+                    "extra spec 'capabilities:boot_mode' does not appear to "
+                    "be a valid extra spec", str(exc))
