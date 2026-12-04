@@ -9665,10 +9665,6 @@ class ComputeManager(manager.Manager):
             destroy_disks = not (
                     migrate_data.is_shared_block_storage or
                     migrate_data.is_shared_instance_path)
-        elif isinstance(migrate_data, migrate_data_obj.HyperVLiveMigrateData):
-            # NOTE(claudiub): We need to cleanup any zombie Planned VM.
-            do_cleanup = True
-            destroy_disks = not migrate_data.is_shared_instance_path
 
         return (do_cleanup, destroy_disks)
 
