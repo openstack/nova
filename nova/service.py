@@ -451,18 +451,14 @@ class Service(service.Service):
         # graceful shutdown, we limit the RPC requests the service can handle.
         # So we stop the main RPC server here and let the alternative RPC
         # server handle the remaining requests for the ongoing operations.
-        rpcserver_stopped = False
+        # The manager graceful shutdown, which ends by shutting the executors
+        # down, must only start once wait() returned: the messages already
+        # consumed are dispatched to the manager until then, and only tracked
+        # as in-progress tasks once there.
         if self.rpcserver is not None:
-            rpcserver_stopped = self._stop_rpc_server(
-                self.rpcserver, self.topic)
+            self._shutdown_rpc_server(self.rpcserver, self.topic)
 
-        # Run manager graceful_shutdown() before waiting for the RPC server
-        # to shutdown so that tasks already in progress on self.rpcserver can
-        # also be tracked and logged before RPC server wait() finish them.
         self._run_manager_graceful_shutdown()
-
-        if rpcserver_stopped:
-            self._wait_rpc_server(self.rpcserver, self.topic)
 
         if self.rpcserver_alt is not None:
             # During graceful shutdown, manager will use this RPC server to

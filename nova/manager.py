@@ -291,16 +291,6 @@ class Manager(PeriodicTasks, metaclass=ManagerMeta):
         deadline = time.monotonic() + timeout
 
         with self._in_progress_task_cond:
-            if not self._in_progress_tasks:
-                LOG.info(
-                    'Graceful shutdown: no in-progress tasks.')
-                return
-
-            LOG.info(
-                'Graceful shutdown initiated with %d in-progress tasks: %s',
-                len(self._in_progress_tasks),
-                self._summarize_in_progress_tasks())
-
             while self._in_progress_tasks:
                 remaining_time = deadline - time.monotonic()
                 if remaining_time <= 0:
@@ -314,14 +304,12 @@ class Manager(PeriodicTasks, metaclass=ManagerMeta):
                         ': %s' % self._summarize_failed_tasks()
                         if self._failed_tasks else '')
                     return
+                LOG.info(
+                    'Graceful shutdown waiting for %d in progress tasks: %s',
+                    len(self._in_progress_tasks),
+                    self._summarize_in_progress_tasks())
                 self._in_progress_task_cond.wait(
                     timeout=min(remaining_time, log_interval))
-                if self._in_progress_tasks:
-                    LOG.info(
-                        'Graceful shutdown still waiting for %d in progress '
-                        'tasks: %s',
-                        len(self._in_progress_tasks),
-                        self._summarize_in_progress_tasks())
 
         LOG.info(
             'Graceful shutdown: all in-progress tasks finished. '
