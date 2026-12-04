@@ -23,7 +23,6 @@ import inspect
 from oslo_log import log as logging
 
 import nova.conf
-import nova.db.main.api
 from nova import exception
 from nova.i18n import _
 

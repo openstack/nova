@@ -80,7 +80,7 @@ class ApiSampleTestBase(integrated_helpers._IntegratedTestBase):
 
     @subs.setter
     def subs(self, value):
-        non_strings =  \
+        non_strings = \
             {k: v for k, v in value.items() if
              (not k == 'compute_host') and
              (not isinstance(v, str))}

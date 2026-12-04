@@ -33,7 +33,6 @@ from nova.compute import utils as compute_utils
 import nova.conf
 from nova import context
 from nova.db.main import api as db
-import nova.image.glance
 from nova import objects
 from nova.scheduler.client import report
 from nova import test

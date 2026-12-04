@@ -15,7 +15,6 @@
 
 from unittest import mock
 
-import webob
 import webob.exc
 
 from nova.api.openstack import api_version_request

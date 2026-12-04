@@ -19,7 +19,6 @@
 
 import functools
 import inspect
-import os
 import os.path
 import random
 import sys

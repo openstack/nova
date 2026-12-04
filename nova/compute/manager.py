@@ -26,7 +26,7 @@ terminating it.
 
 import base64
 import binascii
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 import contextlib
 import copy
 import functools
@@ -721,7 +721,7 @@ class ComputeManager(manager.Manager):
             self.host, self.driver, reportclient=self.reportclient)
 
     @contextlib.contextmanager
-    def syncs_in_progress(self) -> Iterator[set[str]]:
+    def syncs_in_progress(self) -> Generator[set[str], None, None]:
         with self._syncs_in_progress_lock:
             yield self._syncs_in_progress
 

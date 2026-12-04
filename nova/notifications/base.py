@@ -26,7 +26,6 @@ from oslo_utils import excutils
 from oslo_utils import timeutils
 
 import nova.conf
-import nova.context
 from nova import exception
 from nova.image import glance
 from nova.notifications.objects import base as notification_base

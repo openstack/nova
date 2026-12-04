@@ -31,7 +31,6 @@ from nova.image import glance
 from nova.network import model as network_model
 from nova import objects
 from nova.objects import base as obj_base
-import nova.utils
 
 CONF = nova.conf.CONF
 

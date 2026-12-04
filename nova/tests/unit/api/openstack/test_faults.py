@@ -18,7 +18,6 @@ from unittest import mock
 
 from oslo_serialization import jsonutils
 import webob
-import webob.dec
 import webob.exc
 
 import nova.api.openstack
