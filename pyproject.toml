@@ -160,6 +160,9 @@ files = [
     "nova/virt/libvirt/utils.py",
 ]
 
+[tool.ruff]
+line-length = 79
+
 [tool.ruff.lint]
 select = ["C90", "E", "F", "G", "LOG", "UP"]
 ignore = [
