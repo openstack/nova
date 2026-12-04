@@ -2139,6 +2139,7 @@ class BackendTestCase(test.NoDBTestCase):
         super(BackendTestCase, self).setUp()
         self.flags(enabled=False, group='ephemeral_storage_encryption')
         self.flags(instances_path=self.useFixture(fixtures.TempDir()).path)
+        self.temp_path = self.useFixture(fixtures.TempDir()).path
         self.INSTANCE['ephemeral_key_uuid'] = None
 
     def get_image(self, use_cow, image_type):
@@ -2163,12 +2164,14 @@ class BackendTestCase(test.NoDBTestCase):
 
     def test_image_flat_preallocate_images(self):
         self.flags(preallocate_images='space')
-        raw = imagebackend.Flat(self.INSTANCE, 'fake_disk', '/tmp/xyz')
+        raw = imagebackend.Flat(self.INSTANCE, 'fake_disk',
+                                os.path.join(self.temp_path, 'xyz'))
         self.assertTrue(raw.preallocate)
 
     def test_image_flat_native_io(self):
         self.flags(preallocate_images="space")
-        raw = imagebackend.Flat(self.INSTANCE, 'fake_disk', '/tmp/xyz')
+        raw = imagebackend.Flat(self.INSTANCE, 'fake_disk',
+                                os.path.join(self.temp_path, 'xyz'))
         self.assertEqual(raw.driver_io, "native")
 
     def test_image_qcow2(self):
@@ -2176,12 +2179,14 @@ class BackendTestCase(test.NoDBTestCase):
 
     def test_image_qcow2_preallocate_images(self):
         self.flags(preallocate_images='space')
-        qcow = imagebackend.Qcow2(self.INSTANCE, 'fake_disk', '/tmp/xyz')
+        qcow = imagebackend.Qcow2(self.INSTANCE, 'fake_disk',
+                                  os.path.join(self.temp_path, 'xyz'))
         self.assertTrue(qcow.preallocate)
 
     def test_image_qcow2_native_io(self):
         self.flags(preallocate_images="space")
-        qcow = imagebackend.Qcow2(self.INSTANCE, 'fake_disk', '/tmp/xyz')
+        qcow = imagebackend.Qcow2(self.INSTANCE, 'fake_disk',
+                                  os.path.join(self.temp_path, 'xyz'))
         self.assertEqual(qcow.driver_io, "native")
 
     def test_image_lvm_native_io(self):
