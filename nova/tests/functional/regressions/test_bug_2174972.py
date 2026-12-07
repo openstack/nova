@@ -11,6 +11,7 @@
 # under the License.
 
 import threading
+from unittest import mock
 
 from nova import exception
 from nova.tests.fixtures import libvirt as fakelibvirt
@@ -65,7 +66,11 @@ class TestLiveMigrationRolledBackInstanceState(
             finally:
                 self.live_migration_done.set()
 
-        self.src.manager._do_live_migration = _do_live_migration
+        patcher = mock.patch.object(
+            self.src.manager, '_do_live_migration',
+            side_effect=_do_live_migration)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         self.migrate_called = False
         self.job_type = None
@@ -139,11 +144,10 @@ class TestLiveMigrationRolledBackInstanceState(
         live_migration() is never called and the manager rolls back. This
         path is not affected by the change mentioned above.
         """
-        def _pre_live_migration(*args, **kwargs):
-            raise exception.DestinationDiskExists(path='/fake/instance')
-
-        self.dest.manager.pre_live_migration = _pre_live_migration
-
-        server, migration = self._live_migrate()
+        with mock.patch.object(
+            self.dest.manager, 'pre_live_migration',
+            side_effect=exception.DestinationDiskExists(path='/fake/instance'),
+        ):
+            server, migration = self._live_migrate()
         self.assertFalse(self.migrate_called)
         self._assert_rolled_back(server, migration, 'failed')
