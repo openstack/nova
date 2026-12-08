@@ -32,6 +32,9 @@ from nova.objects import virtual_interface
 
 
 LOG = logging.getLogger(__name__)
+# Use a stable repr for the default arguments in the object version
+# fingerprint.
+_CELL_UNSPECIFIED = fields.UnspecifiedDefault
 
 __all__ = [
     'InstanceMapping',
@@ -46,12 +49,15 @@ class InstanceMapping(base.NovaTimestampObject, base.NovaObject):
     # Version 1.0: Initial version
     # Version 1.1: Add queued_for_delete
     # Version 1.2: Add user_id
-    VERSION = '1.2'
+    # Version 1.3: Add old_cell_mapping and expected_cell,expected_old_cell
+    #              to save()
+    VERSION = '1.3'
 
     fields = {
         'id': fields.IntegerField(read_only=True),
         'instance_uuid': fields.UUIDField(),
         'cell_mapping': fields.ObjectField('CellMapping', nullable=True),
+        'old_cell_mapping': fields.ObjectField('CellMapping', nullable=True),
         'project_id': fields.StringField(),
         'user_id': fields.StringField(),
         'queued_for_delete': fields.BooleanField(default=False),
@@ -61,6 +67,8 @@ class InstanceMapping(base.NovaTimestampObject, base.NovaObject):
         super(InstanceMapping, self).obj_make_compatible(primitive,
                                                          target_version)
         target_version = versionutils.convert_version_to_tuple(target_version)
+        if target_version < (1, 3) and 'old_cell_mapping' in primitive:
+            del primitive['old_cell_mapping']
         if target_version < (1, 2) and 'user_id' in primitive:
             del primitive['user_id']
         if target_version < (1, 1):
@@ -81,15 +89,24 @@ class InstanceMapping(base.NovaTimestampObject, base.NovaObject):
         cell_mapping_obj = updates.pop("cell_mapping", None)
         if cell_mapping_obj:
             updates["cell_id"] = cell_mapping_obj.id
+
+        if "old_cell_mapping" in updates:
+            old_cell_mapping_obj = updates.pop("old_cell_mapping")
+            if old_cell_mapping_obj:
+                updates["old_cell_id"] = old_cell_mapping_obj.id
+            else:
+                updates["old_cell_id"] = None
+
         return updates
 
     @staticmethod
     def _from_db_object(context, instance_mapping, db_instance_mapping):
         for key in instance_mapping.fields:
             db_value = db_instance_mapping.get(key)
-            if key == 'cell_mapping':
+            if key in ('cell_mapping', 'old_cell_mapping'):
                 # cell_mapping can be None indicating that the instance has
-                # not been scheduled yet.
+                # not been scheduled yet. old_cell_mapping is None when the
+                # instance is not currently or recently migrated across cells.
                 if db_value:
                     db_value = cell_mapping.CellMapping._from_db_object(
                         context, cell_mapping.CellMapping(), db_value)
@@ -107,7 +124,9 @@ class InstanceMapping(base.NovaTimestampObject, base.NovaObject):
     @api_db_api.context_manager.reader
     def _get_by_instance_uuid_from_db(context, instance_uuid):
         db_mapping = context.session.query(api_models.InstanceMapping)\
-            .options(orm.joinedload(api_models.InstanceMapping.cell_mapping))\
+            .options(
+                orm.joinedload(api_models.InstanceMapping.cell_mapping),
+                orm.joinedload(api_models.InstanceMapping.old_cell_mapping))\
             .filter(api_models.InstanceMapping.instance_uuid == instance_uuid)\
             .first()
         if not db_mapping:
@@ -132,6 +151,7 @@ class InstanceMapping(base.NovaTimestampObject, base.NovaObject):
         # cell_mapping on the object later because we never need an
         # InstanceMapping without the CellMapping.
         db_mapping.cell_mapping
+        db_mapping.old_cell_mapping
         return db_mapping
 
     @base.remotable
@@ -148,29 +168,72 @@ class InstanceMapping(base.NovaTimestampObject, base.NovaObject):
 
     @staticmethod
     @api_db_api.context_manager.writer
-    def _save_in_db(context, instance_uuid, updates):
-        db_mapping = context.session.query(
+    def _save_in_db(context, instance_uuid, updates, expected=None):
+        query = context.session.query(
                 api_models.InstanceMapping).filter_by(
-                        instance_uuid=instance_uuid).first()
-        if not db_mapping:
-            raise exception.InstanceMappingNotFound(uuid=instance_uuid)
+                        instance_uuid=instance_uuid)
+        if expected:
+            # Even an otherwise unchanged object must atomically check the
+            # expectations. A no-op assignment gives UPDATE a valid SET clause.
+            values = updates or {'cell_id': api_models.InstanceMapping.cell_id}
+            matched = query.filter_by(**expected).update(
+                values, synchronize_session=False)
+            if not matched:
+                db_mapping = query.first()
+                if not db_mapping:
+                    raise exception.InstanceMappingNotFound(uuid=instance_uuid)
+                # Set these if not passed for the exception format below
+                expected.setdefault('cell_id', 'unspecified')
+                expected.setdefault('old_cell_id', 'unspecified')
+                raise exception.InstanceMappingUpdateConflict(
+                    uuid=instance_uuid,
+                    cell=db_mapping.cell_id,
+                    old_cell=db_mapping.old_cell_id,
+                    expected_cell=expected.get('cell_id'),
+                    expected_old_cell=expected.get('old_cell_id'))
+            # Bulk updates do not refresh objects or relationships already in
+            # the session's identity map.
+            db_mapping = query.populate_existing().first()
+        else:
+            db_mapping = query.first()
+            if db_mapping:
+                db_mapping.update(updates)
+                context.session.add(db_mapping)
+            else:
+                raise exception.InstanceMappingNotFound(uuid=instance_uuid)
 
-        db_mapping.update(updates)
         # NOTE: This is done because a later access will trigger a lazy load
         # outside of the db session so it will fail. We don't lazy load
         # cell_mapping on the object later because we never need an
         # InstanceMapping without the CellMapping.
         db_mapping.cell_mapping
-        context.session.add(db_mapping)
+        db_mapping.old_cell_mapping
         return db_mapping
 
     @base.remotable
-    def save(self):
+    def save(self, expected_cell=_CELL_UNSPECIFIED,
+             expected_old_cell=_CELL_UNSPECIFIED):
+        """Save changes, optionally comparing the current cells atomically.
+
+        :param expected_cell: Expected CellMapping, or None to expect no cell.
+            If omitted, the current cell is not checked.
+        :param expected_old_cell: Expected old CellMapping, or None to expect
+            no old cell. If omitted, the old cell is not checked.
+        :raises nova.exception.InstanceMappingUpdateConflict: If either
+            supplied expectation does not match. No changes are saved.
+        :raises nova.exception.InstanceMappingNotFound: If the mapping is gone.
+        """
         changes = self.obj_get_changes()
         changes = self._update_with_cell_id(changes)
+        expected = {}
+        for column, cell in (('cell_id', expected_cell),
+                             ('old_cell_id', expected_old_cell)):
+            if cell is not _CELL_UNSPECIFIED:
+                expected[column] = cell.id if cell is not None else None
+        kwargs = {'expected': expected} if expected else {}
         try:
             db_mapping = self._save_in_db(self._context, self.instance_uuid,
-                    changes)
+                    changes, **kwargs)
         except orm_exc.StaleDataError:
             # NOTE(melwitt): If the instance mapping has been deleted out from
             # under us by conductor (delete requested while booting), we will
@@ -180,6 +243,23 @@ class InstanceMapping(base.NovaTimestampObject, base.NovaObject):
             raise exception.InstanceMappingNotFound(uuid=self.instance_uuid)
         self._from_db_object(self._context, self, db_mapping)
         self.obj_reset_changes()
+
+    def set_cells_atomically(self, cell, old_cell):
+        """Atomically change the current and old cells.
+
+        Note that cell can never be None, but old_cell can
+
+        raises InstanceMappingUpdateConflict if the mapping has changed
+        underneath us.
+        """
+        if cell is None:
+            raise RuntimeError('Instances should never be unmapped!')
+        previous_cell = self.cell_mapping
+        previous_old_cell = self.old_cell_mapping
+        self.cell_mapping = cell
+        self.old_cell_mapping = old_cell
+        self.save(expected_cell=previous_cell,
+                  expected_old_cell=previous_old_cell)
 
     @staticmethod
     @api_db_api.context_manager.writer
@@ -321,7 +401,9 @@ class InstanceMappingList(base.ObjectListBase, base.NovaObject):
     @api_db_api.context_manager.reader
     def _get_by_project_id_from_db(context, project_id):
         return context.session.query(api_models.InstanceMapping)\
-            .options(orm.joinedload(api_models.InstanceMapping.cell_mapping))\
+            .options(
+                orm.joinedload(api_models.InstanceMapping.cell_mapping),
+                orm.joinedload(api_models.InstanceMapping.old_cell_mapping))\
             .filter(api_models.InstanceMapping.project_id == project_id).all()
 
     @classmethod
@@ -335,7 +417,9 @@ class InstanceMappingList(base.ObjectListBase, base.NovaObject):
     @api_db_api.context_manager.reader
     def _get_by_cell_id_from_db(context, cell_id):
         return context.session.query(api_models.InstanceMapping)\
-            .options(orm.joinedload(api_models.InstanceMapping.cell_mapping))\
+            .options(
+                orm.joinedload(api_models.InstanceMapping.cell_mapping),
+                orm.joinedload(api_models.InstanceMapping.old_cell_mapping))\
             .filter(api_models.InstanceMapping.cell_id == cell_id).all()
 
     @classmethod
@@ -348,7 +432,9 @@ class InstanceMappingList(base.ObjectListBase, base.NovaObject):
     @api_db_api.context_manager.reader
     def _get_by_instance_uuids_from_db(context, uuids):
         return context.session.query(api_models.InstanceMapping)\
-            .options(orm.joinedload(api_models.InstanceMapping.cell_mapping))\
+            .options(
+                orm.joinedload(api_models.InstanceMapping.cell_mapping),
+                orm.joinedload(api_models.InstanceMapping.old_cell_mapping))\
             .filter(api_models.InstanceMapping.instance_uuid.in_(uuids))\
             .all()
 
@@ -390,7 +476,8 @@ class InstanceMappingList(base.ObjectListBase, base.NovaObject):
         ).join(
             api_models.InstanceMapping.cell_mapping
         ).options(
-            orm.joinedload(api_models.InstanceMapping.cell_mapping)
+            orm.joinedload(api_models.InstanceMapping.cell_mapping),
+            orm.joinedload(api_models.InstanceMapping.old_cell_mapping)
         ).filter(api_models.CellMapping.uuid == cell_uuid)
         if limit is not None:
             query = query.limit(limit)
