@@ -266,7 +266,7 @@ class ComputeTaskManager:
     may involve coordinating activities on multiple compute nodes.
     """
 
-    target = messaging.Target(namespace='compute_task', version='1.26')
+    target = messaging.Target(namespace='compute_task', version='1.27')
 
     def __init__(self):
         self.compute_rpcapi = compute_rpcapi.ComputeAPI()
@@ -573,6 +573,27 @@ class ComputeTaskManager:
                                               self.query_client,
                                               self.report_client,
                                               request_spec)
+
+    @targets_cell
+    @wrap_instance_event(prefix='conductor')
+    def live_migrate_instance_v2(self, context, instance, dest_host=None,
+                                 dest_availability_zone=None,
+                                 request_spec=None):
+        migration = objects.Migration(context=context.elevated())
+        migration.dest_compute = dest_host
+        migration.status = 'accepted'
+        migration.instance_uuid = instance.uuid
+        migration.source_compute = instance.host
+        migration.migration_type = fields.MigrationType.LIVE_MIGRATION
+        migration.old_instance_type_id = instance.flavor.id
+        migration.new_instance_type_id = instance.flavor.id
+        migration.create()
+
+        # TODO(danms): Replace this stub with the conductor orchestration
+        # task once it is implemented.
+        LOG.warning('Live migration v2 task not yet implemented')
+        migration.status = 'error'
+        migration.save()
 
     def _build_cold_migrate_task(self, context, instance, flavor, request_spec,
             clean_shutdown, host_list):

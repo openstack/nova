@@ -112,6 +112,14 @@ class ComputeTaskAPI(object):
                 block_migration, disk_over_commit, None,
                 request_spec=request_spec)
 
+    def live_migrate_instance_v2(self, context, instance, dest_host=None,
+                                 dest_availability_zone=None,
+                                 request_spec=None):
+        self.conductor_compute_rpcapi.live_migrate_instance_v2(
+            context, instance, dest_host=dest_host,
+            dest_availability_zone=dest_availability_zone,
+            request_spec=request_spec)
+
     def build_instances(self, context, instances, image, filter_properties,
             admin_password, injected_files, requested_networks,
             security_groups, block_device_mapping, legacy_bdm=True,
