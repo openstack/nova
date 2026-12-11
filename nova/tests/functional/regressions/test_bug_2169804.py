@@ -31,7 +31,6 @@ class TestSchedulerShutdownWithConsumedMessage(
     """
 
     compute_driver = 'fake.SmallFakeDriver'
-    CAST_AS_CALL = False
 
     def setUp(self):
         super().setUp()
@@ -113,6 +112,7 @@ class TestSchedulerShutdownWithConsumedMessage(
         stop_thread = threading.Thread(target=self.scheduler_service.stop)
         stop_thread.start()
         self.addCleanup(stop_thread.join, 60)
+        self.addCleanup(rpc_proceed.set)
 
         # rpcserver.wait() blocks on the consumed message so neither the
         # manager graceful shutdown nor the executors shutdown can start.
