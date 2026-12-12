@@ -95,11 +95,11 @@ class TestStableRescueConfigDrive(base.ServersTestBase):
 
         server = self._stable_rescue(server)
 
-        # FIXME(nmalo): This is bug #2156429. disk.config.rescue holds the
-        # rescue password but the original disk.config is attached instead.
+        # disk.config.rescue holds the rescue password and must be attached
+        # in place of the original disk.config.
         disk_sources = self._get_guest_disk_sources(server)
-        self.assertIn('disk.config', disk_sources)
-        self.assertNotIn('disk.config.rescue', disk_sources)
+        self.assertIn('disk.config.rescue', disk_sources)
+        self.assertNotIn('disk.config', disk_sources)
 
     def _create_server_with_config_drive(self, config_drive=True, bfv=False):
         server_request = self._build_server(networks='none')

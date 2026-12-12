@@ -1,0 +1,12 @@
+---
+fixes:
+  - |
+    Fixed a bug where, when using Stable Device Rescue (microversion 2.87+)
+    on an instance with a config drive, the regenerated ``disk.config.rescue``
+    config drive containing the injected rescue password was created but
+    never attached to the rescued instance. The original, unmodified config
+    drive was attached instead, meaning the injected rescue password never
+    reached the guest OS. This affected both image-backed and volume-backed
+    (boot from volume) instances. See `bug 2156429`_ for details.
+
+    .. _`bug 2156429`: https://bugs.launchpad.net/nova/+bug/2156429

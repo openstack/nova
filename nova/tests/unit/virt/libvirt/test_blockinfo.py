@@ -461,6 +461,112 @@ class LibvirtBlockInfoTest(test.NoDBTestCase):
         self._test_get_disk_mapping_stable_rescue(
             rescue_props, expected, block_info)
 
+    @mock.patch('nova.virt.libvirt.utils.get_arch',
+        new=mock.Mock(return_value=obj_fields.Architecture.X86_64))
+    def test_get_disk_mapping_stable_rescue_virtio_disk_with_config(self):
+        """disk.config is replaced by disk.config.rescue in the mapping when
+        stable device rescuing an instance with a config drive.
+        """
+        test_instance_with_config = self.test_instance
+        test_instance_with_config['config_drive'] = True
+        rescue_props = {'hw_rescue_bus': 'virtio'}
+        block_info = self._test_block_device_info(
+            with_eph=False, with_swap=False, with_bdms=False)
+        expected = {
+            'disk': {'boot_index': '1', 'bus': 'virtio', 'dev': 'vda',
+                     'type': 'disk'},
+            'disk.config.rescue': {
+                'bus': 'ide', 'dev': 'hda', 'type': 'cdrom'},
+            'disk.rescue': {'bus': 'virtio', 'dev': 'vdb', 'type': 'disk'},
+            'root': {'boot_index': '1', 'bus': 'virtio', 'dev': 'vda',
+                     'type': 'disk'}
+        }
+        self._test_get_disk_mapping_stable_rescue(
+            rescue_props, expected, block_info)
+
+    @mock.patch('nova.virt.libvirt.utils.get_arch',
+        new=mock.Mock(return_value=obj_fields.Architecture.X86_64))
+    def test_get_disk_mapping_stable_rescue_virtio_disk_bfv_with_config(self):
+        """disk.config is replaced by disk.config.rescue in the mapping when
+        stable device rescuing a volume-backed (BFV) instance with a config
+        drive.
+        """
+        test_instance_with_config = self.test_instance
+        test_instance_with_config['config_drive'] = True
+        rescue_props = {'hw_rescue_bus': 'virtio'}
+        block_info = self._test_block_device_info(
+            with_eph=False, with_swap=False, with_bdms=False)
+        # Simulate a BFV instance: root comes from a volume bdm, not image.
+        block_info['image'] = []
+        block_info['block_device_mapping'] = [
+            {'mount_device': '/dev/vda', 'boot_index': 0,
+             'device_path': 'fake_device', 'connection_info': {}}]
+        expected = {
+            '/dev/vda': {
+                'bus': 'virtio', 'dev': 'vda', 'type': 'disk',
+                'boot_index': '1'},
+            'disk.config.rescue': {
+                'bus': 'ide', 'dev': 'hda', 'type': 'cdrom'},
+            'disk.rescue': {'bus': 'virtio', 'dev': 'vdb', 'type': 'disk'},
+            'root': {'bus': 'virtio', 'dev': 'vda', 'type': 'disk',
+                     'boot_index': '1'}
+        }
+        self._test_get_disk_mapping_stable_rescue(
+            rescue_props, expected, block_info)
+
+    @mock.patch('nova.virt.libvirt.utils.get_arch',
+        new=mock.Mock(return_value=obj_fields.Architecture.X86_64))
+    def test_get_disk_mapping_stable_rescue_virtio_disk_force_config(self):
+        """disk.config is replaced by disk.config.rescue in the mapping when
+        stable device rescuing an instance whose config drive is enforced by
+        [DEFAULT]force_config_drive rather than requested through the API.
+        """
+        self.flags(force_config_drive=True)
+        rescue_props = {'hw_rescue_bus': 'virtio'}
+        block_info = self._test_block_device_info(
+            with_eph=False, with_swap=False, with_bdms=False)
+        expected = {
+            'disk': {'boot_index': '1', 'bus': 'virtio', 'dev': 'vda',
+                     'type': 'disk'},
+            'disk.config.rescue': {
+                'bus': 'ide', 'dev': 'hda', 'type': 'cdrom'},
+            'disk.rescue': {'bus': 'virtio', 'dev': 'vdb', 'type': 'disk'},
+            'root': {'boot_index': '1', 'bus': 'virtio', 'dev': 'vda',
+                     'type': 'disk'}
+        }
+        self._test_get_disk_mapping_stable_rescue(
+            rescue_props, expected, block_info)
+
+    @mock.patch('nova.virt.libvirt.utils.get_arch',
+        new=mock.Mock(return_value=obj_fields.Architecture.X86_64))
+    def test_get_disk_mapping_stable_rescue_virtio_disk_bfv_force_config(self):
+        """disk.config is replaced by disk.config.rescue in the mapping when
+        stable device rescuing a volume-backed (BFV) instance whose config
+        drive is enforced by [DEFAULT]force_config_drive rather than requested
+        through the API.
+        """
+        self.flags(force_config_drive=True)
+        rescue_props = {'hw_rescue_bus': 'virtio'}
+        block_info = self._test_block_device_info(
+            with_eph=False, with_swap=False, with_bdms=False)
+        # Simulate a BFV instance: root comes from a volume bdm, not image.
+        block_info['image'] = []
+        block_info['block_device_mapping'] = [
+            {'mount_device': '/dev/vda', 'boot_index': 0,
+             'device_path': 'fake_device', 'connection_info': {}}]
+        expected = {
+            '/dev/vda': {
+                'bus': 'virtio', 'dev': 'vda', 'type': 'disk',
+                'boot_index': '1'},
+            'disk.config.rescue': {
+                'bus': 'ide', 'dev': 'hda', 'type': 'cdrom'},
+            'disk.rescue': {'bus': 'virtio', 'dev': 'vdb', 'type': 'disk'},
+            'root': {'bus': 'virtio', 'dev': 'vda', 'type': 'disk',
+                     'boot_index': '1'}
+        }
+        self._test_get_disk_mapping_stable_rescue(
+            rescue_props, expected, block_info)
+
     def test_get_disk_mapping_stable_rescue_virtio_disk_with_everything(self):
         """Assert the disk mapping when rescuing using a virtio disk with
            volumes, ephemerals and swap also attached to the instance.
