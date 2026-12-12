@@ -10831,6 +10831,8 @@ class LibvirtDriver(driver.ComputeDriver):
         return migrate_data
 
     def post_claim_migrate_data(self, context, instance, migrate_data, claim):
+        if claim.claimed_numa_topology is None:
+            return migrate_data
         migrate_data.dst_numa_info = self._get_live_migrate_numa_info(
             claim.claimed_numa_topology, claim.flavor, claim.image_meta)
         return migrate_data
