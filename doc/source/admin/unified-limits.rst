@@ -132,12 +132,32 @@ Add a configuration section for oslo.limit:
    auth_type = password
    password = $SERVICE_PASSWORD
    system_scope = all
+   endpoint_service_type = compute
+   endpoint_service_name = nova
+   endpoint_region_name = $REGION_NAME
+
+oslo.limit needs to know which Keystone endpoint the limits belong to. The
+example above looks up the endpoint from Keystone using the service type,
+service name and region, which are known before the endpoint is created. The
+``endpoint_interface`` option selects the endpoint interface to use and
+defaults to ``public``. The lookup fails if more than one service matches, so
+set enough of these options to identify the Nova service uniquely.
+
+Alternatively, set the endpoint ID directly instead of the options above:
+
+.. code-block:: ini
+
+   [oslo_limit]
    endpoint_id = $SERVICE_ENDPOINT_ID
 
 .. note::
 
    The Nova service endpoint ID can be obtained by ``openstack endpoint
    list --service nova -f value -c ID``
+
+If ``endpoint_id`` is set, it takes precedence over the lookup options. Using
+the lookup options avoids having to create the Keystone endpoint before the
+Nova configuration can be written.
 
 Ensure that the ``nova`` service user has the ``reader`` role with ``system``
 scope:
