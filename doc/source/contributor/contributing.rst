@@ -19,8 +19,10 @@ Communication
 Contacting the Core Team
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-The overall structure of the Nova team is documented on `the wiki
-<https://wiki.openstack.org/wiki/Nova#People>`_.
+Contact details for the Nova PTL are available in the `Nova team reference
+<https://governance.openstack.org/tc/reference/projects/nova.html>`_.
+See the `Nova team links <https://etherpad.opendev.org/p/nova>`_ for meetings
+and current team activities.
 
 New Feature Planning
 ~~~~~~~~~~~~~~~~~~~~

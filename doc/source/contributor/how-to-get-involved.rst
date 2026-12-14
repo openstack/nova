@@ -36,11 +36,11 @@ There are quite a few global docs on this:
 - https://docs.openstack.org/contributors/
 - https://www.openstack.org/community/
 - https://www.openstack.org/assets/welcome-guide/OpenStackWelcomeGuide.pdf
-- https://wiki.openstack.org/wiki/How_To_Contribute
+- https://docs.openstack.org/contributors/code-and-documentation/
 
 There is more general info, non Nova specific info here:
 
-- https://wiki.openstack.org/wiki/Mentoring
+- https://docs.openstack.org/contributors/common/mentoring.html
 - https://docs.openstack.org/upstream-training/
 
 What should I work on?
@@ -297,8 +297,8 @@ everyone get their code merged faster.
 
 The first step to becoming nova-core is learning how to be an active
 member of the Nova community, including learning how to do great code
-reviews. For more details see:
-https://wiki.openstack.org/wiki/Nova/CoreTeam#Membership_Expectations
+reviews. For general guidance on core reviewer responsibilities, see:
+https://docs.openstack.org/project-team-guide/open-development.html#core-reviewers
 
 If you feel like you have the time to commit to all the nova-core
 membership expectations, reach out to the Nova PTL who will be
@@ -323,7 +323,14 @@ becoming a member of nova-core.
 How to do great nova-spec reviews?
 ==================================
 
-https://specs.openstack.org/openstack/nova-specs/specs/2026.2/template.html
+Use the spec template for your target release, replacing
+``<release-number>`` with the release number::
+
+    https://specs.openstack.org/openstack/nova-specs/specs/<release-number>/template.html
+
+For example:
+
+https://specs.openstack.org/openstack/nova-specs/specs/2027.1/template.html
 
 :doc:`/contributor/blueprints`.
 
@@ -351,7 +358,10 @@ cores with additional reviews is always a great thing.
 How to do great bug triage?
 ===========================
 
-https://wiki.openstack.org/wiki/Nova/BugTriage
+See the `OpenStack bug triage guide
+<https://docs.openstack.org/project-team-guide/bugs.html>`_ for guidance on
+confirming bugs, setting their importance and updating their status.
+Join the `Nova bug triage roster`_ to help with regular triage.
 
 Sylvain Bauza and Stephen Finucane gave a nice `presentation`_ on this topic
 at the Queens summit in Sydney.
@@ -364,13 +374,14 @@ How to step up into a project leadership role?
 There are many ways to help lead the Nova project:
 
 * Mentoring efforts, and getting started tips:
-  https://wiki.openstack.org/wiki/Nova/Mentoring
+  https://docs.openstack.org/contributors/common/mentoring.html
 * Info on process, with a focus on how you can go from an idea
   to getting code merged Nova: :ref:`process`
-* Consider leading an existing `Nova subteam`_ or forming a new one.
-* Consider becoming a `Bug tag owner`_.
-* Contact the PTL about becoming a Czar `Nova People`_.
+* Discuss leading an existing subteam or forming a new one with the Nova team.
+  See the `Nova team links`_ for current activities.
+* Consider joining the `Nova bug triage roster`_.
+* Contact the PTL about other leadership roles: `Nova People`_.
 
-.. _`Nova people`: https://wiki.openstack.org/wiki/Nova#People
-.. _`Nova subteam`: https://wiki.openstack.org/wiki/Nova#Nova_subteams
-.. _`Bug tag owner`: https://wiki.openstack.org/wiki/Nova/BugTriage#Tag_Owner_List
+.. _`Nova people`: https://governance.openstack.org/tc/reference/projects/nova.html
+.. _`Nova team links`: https://etherpad.opendev.org/p/nova
+.. _`Nova bug triage roster`: https://etherpad.opendev.org/p/nova-bug-triage-roster

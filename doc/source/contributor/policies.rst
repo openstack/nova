@@ -41,7 +41,8 @@ nova, and should not be considered stable.
 REST APIs
 ==========
 
-Follow the guidelines set in: https://wiki.openstack.org/wiki/APIChangeGuidelines
+Follow the guidelines set in:
+https://specs.openstack.org/openstack/api-sig/guidelines/api_interoperability.html
 
 The canonical source for REST API behavior is the code *not* documentation.
 Documentation is manually generated after the code by folks looking at the

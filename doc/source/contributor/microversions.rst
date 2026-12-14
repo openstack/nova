@@ -196,9 +196,8 @@ we need a microversion".
   are handled before API methods are called which results in a 415.
 
     .. note:: When in doubt about whether or not a microversion is required
-        for changing an error response code, consult the `Nova API subteam`_.
-
-.. _Nova API subteam: https://wiki.openstack.org/wiki/Meetings/NovaAPI
+        for changing an error response code, ask the Nova team using the
+        :doc:`contributing` guide.
 
 
 When a microversion is not needed
