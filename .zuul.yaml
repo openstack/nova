@@ -49,6 +49,8 @@
       # projects
       zuul_work_dir: src/opendev.org/openstack/nova
       bindep_profile: test py314
+      # Cap stestr workers to 4 to avoid OOM kills on 8-vCPU / 8-GB nodes.
+      tox_extra_args: "-vv --skip-missing-interpreters=false -- --concurrency 4"
     timeout: 3600
 
 - job:
@@ -92,6 +94,7 @@
       zuul_work_dir: src/opendev.org/openstack/nova
       bindep_profile: test py314
       tox_envlist: functional-py314-threading
+      tox_extra_args: "-vv --skip-missing-interpreters=false -- --concurrency 4"
     timeout: 7200
 
 - job:
